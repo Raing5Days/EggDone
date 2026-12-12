@@ -1,6 +1,8 @@
+import { menuState, taskIcon } from "./TaskMenu";
 import { computed, Image, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
-import type { Todo } from "../src/lib/types";
+import type { RepeatEditScope, RepeatRule, Todo } from "../src/lib/types";
+import { inferReminderChoice, laterTodayReminderAt, localReminderTime, snoozeReminderAt, type ReminderChoice } from "../src/lib/utils/reminderTimes";
 import clock from "./clock.svg";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -12,12 +14,42 @@ const button = { alignItems: "center", justifyContent: "center", height: 28, bor
 const hover = { backgroundColor: "#FFEDBD" };
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 
-export function dueLabel(todo: Todo) {
-  return todo.due_at == null ? todo.due_date ?? "" : local(new Date(todo.due_at)).replace("T", " ");
+type Reminder = ReminderChoice | "due" | "snooze10" | "later";
+type ScheduleOptions = { reminder_at: number | null; repeat_rule: string | null; scope: string };
+
+export function isOverdue(todo: Todo): boolean {
+  if (todo.completed) return false;
+  return todo.due_at == null ? !!todo.due_date && todo.due_date < day(new Date()) : todo.due_at < Date.now();
 }
 
-export function DuePicker(props: { todo: () => Todo; save: (value: number | null) => boolean }) {
-  const open = signal(false);
+export function dueLabel(todo: Todo): string {
+  const timed = todo.due_at == null ? "" : local(new Date(todo.due_at));
+  const date = timed.slice(0, 10) || todo.due_date;
+  if (!date) return "";
+  const now = new Date();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const label = date === day(now) ? "今天" : date === day(tomorrow) ? "明天" : date;
+  return `${isOverdue(todo) ? "已逾期 " : ""}${label}${timed ? ` ${timed.slice(11)}` : ""}`;
+}
+
+function timestamp(date: string, hour: string, minute: string, original: number | null) {
+  if (!/^\d{1,2}$/.test(hour) || !/^\d{1,2}$/.test(minute) || +hour > 23 || +minute > 59) return null;
+  const value = `${date}T${pad(+hour)}:${pad(+minute)}`;
+  // Preserve seconds and the original offset during a repeated DST hour.
+  if (original != null && local(new Date(original)) === value) return original;
+  const parsed = new Date(value);
+  return local(parsed) === value && parsed.getTime() >= 0 ? parsed.getTime() : null;
+}
+
+export function DuePicker(props: { todo: () => Todo; save: (value: number | null, options: ScheduleOptions) => boolean }) {
+  const open = menuState();
+  const tab = signal<"date" | "reminder" | "repeat">("date");
+  const reminder = signal<Reminder>("none");
+  const customDay = signal("");
+  const customHour = signal("");
+  const customMinute = signal("");
+  const repeat = signal<RepeatRule | null>(null);
+  const scope = signal<RepeatEditScope>("single");
   const selected = signal("");
   const today = signal("");
   const month = signal(new Date());
@@ -32,6 +64,7 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
   });
 
   function select(date: Date) {
+    if (customDay() === selected() && reminder() !== "custom") customDay.set(day(date));
     selected.set(day(date));
     month.set(new Date(date.getFullYear(), date.getMonth(), 1));
     error.set("");
@@ -52,26 +85,61 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
       select(date);
       hour.set(pad(date.getHours()));
       minute.set(pad(date.getMinutes()));
+      tab.set("date");
+      repeat.set(todo.repeat_rule);
+      scope.set("single");
+      reminder.set(todo.due_at != null && todo.reminder_at === todo.due_at ? "due" : inferReminderChoice(day(date), todo.reminder_at));
+      const custom = todo.reminder_at == null ? date : new Date(todo.reminder_at);
+      customDay.set(day(custom));
+      customHour.set(pad(custom.getHours()));
+      customMinute.set(pad(custom.getMinutes()));
     }
     open.set(show);
   }
+  function reminderTime(due: number) {
+    switch (reminder()) {
+      case "none": return null;
+      case "due": return due;
+      case "same-day-9": return localReminderTime(selected(), 0);
+      case "previous-day-9": return localReminderTime(selected(), -1);
+      case "snooze10": return snoozeReminderAt();
+      case "later": return laterTodayReminderAt();
+      case "custom": return timestamp(customDay(), customHour(), customMinute(), props.todo().reminder_at);
+    }
+  }
   function submit(clear = false) {
     if (clear) {
-      if (props.save(null)) open.set(false);
+      if (props.save(null, { reminder_at: null, repeat_rule: null, scope: scope() })) open.set(false);
       return;
     }
-    if (!/^\d{1,2}$/.test(hour()) || !/^\d{1,2}$/.test(minute()) || +hour() > 23 || +minute() > 59) {
-      error.set("时 0–23，分 0–59");
-      return;
+    const due = timestamp(selected(), hour(), minute(), props.todo().due_at);
+    if (due == null) {
+      tab.set("date");
+      return error.set("时 0–23，分 0–59");
     }
-    const value = `${selected()}T${pad(+hour())}:${pad(+minute())}`;
-    const date = new Date(value);
-    if (local(date) !== value || date.getTime() < 0) return error.set("本地时间无效");
-    if (props.save(date.getTime())) open.set(false);
+    const at = reminderTime(due);
+    if (reminder() !== "none" && (at == null || at < 0)) {
+      tab.set("reminder");
+      return error.set("提醒日期或时间无效");
+    }
+    if (props.save(due, { reminder_at: at, repeat_rule: repeat(), scope: scope() })) open.set(false);
   }
-  function timeField(id: string, label: string, field: typeof hour) {
+  function option(id: string, label: string, active: () => boolean, choose: () => void) {
+    return <View role="button" testID={`due-${id}`} accessibilityLabel={label} hoverStyle={hover}
+      style={{ ...button, flex: 1, backgroundColor: active() ? "#FFF0C2" : "transparent" }}
+      onPress={() => { choose(); error.set(""); }}>
+      <Text style={{ fontSize: 13, color: active() ? "#986000" : ink, fontWeight: active() ? 700 : 400 }}>{label}</Text>
+    </View>;
+  }
+  function reminderOption(value: Reminder, label: string) {
+    return option(`reminder-${value}`, label, () => reminder() === value, () => reminder.set(value));
+  }
+  function repeatOption(value: RepeatRule | null, label: string) {
+    return option(`repeat-${value ?? "none"}`, label, () => repeat() === value, () => repeat.set(value));
+  }
+  function timeField(id: string, label: string, field: typeof hour, width = 40) {
     return <Input testID={`due-${id}`} accessibilityLabel={label} value={field()} selectTextOnFocus
-      style={{ width: 40, height: 28, textAlign: "center", fontSize: 14, color: ink, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#EADCC1", borderRadius: 7 }}
+      style={{ width, height: 28, textAlign: "center", fontSize: 14, color: ink, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#EADCC1", borderRadius: 7 }}
       onChange={e => { field.set(e.value); error.set(""); }} onSubmit={() => submit()} />;
   }
   function cell(index: number) {
@@ -92,18 +160,65 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
     <Popover open={open()} onOpenChange={e => toggle(e.open)} align="end" offset={4} margin={6}
       popupStyle={{ width: 274, padding: 10, borderWidth: 1, borderColor: "#E9DCC3", backgroundColor: "#FFFCF2F5", backdropFilter: "blur(14px)", borderRadius: 14, boxShadow: "0 6px 18px #50360624" }}
       trigger={<View testID={`due-${props.todo().id}`} role="button" accessibilityLabel="设置预计完成时间"
-        style={{ ...button, width: 29, backgroundColor: dueLabel(props.todo()) ? "#FFF0C2" : "transparent" }} hoverStyle={hover}>
+        style={{ ...taskIcon, backgroundColor: dueLabel(props.todo()) ? "#FFF0C2" : "transparent" }} hoverStyle={hover}>
         <Image src={clock} style={{ width: 17, height: 17, tintColor: dueLabel(props.todo()) ? "#986000" : muted }} />
       </View>}>
-      <View style={{ ...row, justifyContent: "space-between" }}>
-        <View role="button" testID="due-prev" accessibilityLabel="上个月" style={{ ...button, width: 32 }} hoverStyle={hover} onPress={() => changeMonth(-1)}><Text style={{ fontSize: 19, color: ink }}>‹</Text></View>
-        <Text style={{ fontWeight: 700, color: ink, fontSize: 14 }}>{`${month().getFullYear()}年${month().getMonth() + 1}月`}</Text>
-        <View role="button" testID="due-next" accessibilityLabel="下个月" style={{ ...button, width: 32 }} hoverStyle={hover} onPress={() => changeMonth(1)}><Text style={{ fontSize: 19, color: ink }}>›</Text></View>
+      <View style={{ ...row, gap: 4, marginBottom: 4 }}>
+        {option("tab-date", "日期", () => tab() === "date", () => tab.set("date"))}
+        {option("tab-reminder", "系统提醒", () => tab() === "reminder", () => tab.set("reminder"))}
+        {option("tab-repeat", "重复", () => tab() === "repeat", () => tab.set("repeat"))}
       </View>
-      <View style={{ ...row, height: 22 }}>
-        {weekdays.map(label => <Text style={{ width: 36, textAlign: "center", fontSize: 11, color: muted }}>{label}</Text>)}
-      </View>
-      {[0, 1, 2, 3, 4, 5].map(week => <View style={row}>{weekdays.map((_, i) => cell(week * 7 + i))}</View>)}
+      {tab() === "date" && <View>
+        <View style={{ ...row, justifyContent: "space-between" }}>
+          <View role="button" testID="due-prev" accessibilityLabel="上个月" style={{ ...button, width: 32 }} hoverStyle={hover} onPress={() => changeMonth(-1)}><Text style={{ fontSize: 19, color: ink }}>‹</Text></View>
+          <Text style={{ fontWeight: 700, color: ink, fontSize: 14 }}>{`${month().getFullYear()}年${month().getMonth() + 1}月`}</Text>
+          <View role="button" testID="due-next" accessibilityLabel="下个月" style={{ ...button, width: 32 }} hoverStyle={hover} onPress={() => changeMonth(1)}><Text style={{ fontSize: 19, color: ink }}>›</Text></View>
+        </View>
+        <View style={{ ...row, height: 22 }}>
+          {weekdays.map(label => <Text style={{ width: 36, textAlign: "center", fontSize: 11, color: muted }}>{label}</Text>)}
+        </View>
+        {[0, 1, 2, 3, 4, 5].map(week => <View style={row}>{weekdays.map((_, i) => cell(week * 7 + i))}</View>)}
+      </View>}
+      {tab() === "reminder" && <View style={{ gap: 6, paddingVertical: 6 }}>
+        <View style={{ ...row, gap: 4 }}>
+          {reminderOption("none", "不提醒")}
+          {reminderOption("due", "到期时")}
+          {reminderOption("custom", "自定义")}
+        </View>
+        <View style={{ ...row, gap: 4 }}>
+          {reminderOption("same-day-9", "当天 09:00")}
+          {reminderOption("previous-day-9", "前一天 09:00")}
+        </View>
+        <View style={{ ...row, gap: 4 }}>
+          {reminderOption("snooze10", "10 分钟后")}
+          {reminderOption("later", "今天晚些时候")}
+        </View>
+        {reminder() === "custom" && <View style={{ gap: 6 }}>
+          <Text style={{ color: muted, fontSize: 12 }}>提醒日期（YYYY-MM-DD）和时间</Text>
+          <View style={{ ...row, gap: 6 }}>
+            {timeField("reminder-date", "提醒日期", customDay, 132)}
+            {timeField("reminder-hour", "提醒小时", customHour)}<Text style={{ color: ink }}>:</Text>{timeField("reminder-minute", "提醒分钟", customMinute)}
+          </View>
+        </View>}
+      </View>}
+      {tab() === "repeat" && <View style={{ gap: 6, paddingVertical: 6 }}>
+        <View style={{ ...row, gap: 4 }}>
+          {repeatOption(null, "不重复")}
+          {repeatOption("daily", "每天")}
+          {repeatOption("weekdays", "工作日")}
+        </View>
+        <View style={{ ...row, gap: 4 }}>
+          {repeatOption("weekly", "每周")}
+          {repeatOption("monthly", "每月")}
+        </View>
+        {!!props.todo().repeat_rule && <View style={{ gap: 6, marginTop: 10 }}>
+          <Text style={{ color: muted, fontSize: 12 }}>修改范围</Text>
+          <View style={{ ...row, gap: 4 }}>
+            {option("scope-single", "仅本次", () => scope() === "single", () => scope.set("single"))}
+            {option("scope-future", "本次及以后", () => scope() === "future", () => scope.set("future"))}
+          </View>
+        </View>}
+      </View>}
       <View style={{ ...row, height: 39, gap: 5, marginTop: 4, borderTopWidth: 1, borderColor: "#EDE5D6" }}>
         <Text style={{ flex: 1, fontSize: 12, color: error() ? "#A55641" : muted }}>{error() || `预计完成  ${selected().slice(5).replace("-", "/")}`}</Text>
         {timeField("hour", "小时", hour)}<Text style={{ color: ink }}>:</Text>{timeField("minute", "分钟", minute)}

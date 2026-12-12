@@ -1,14 +1,20 @@
 import { expect, open, test } from "nsh/test";
 
 test("start hidden, reopen, hide on close and reopen again", async () => {
-  const app = await open("./App.tsx", { platform: "windows" });
+  const bounds = { origin: { x: 42, y: 64 }, size: { width: 448, height: 528 } };
+  const app = await open("./App.tsx", { platform: "windows", width: 1024, height: 768,
+    storage: { panelBounds: JSON.stringify(bounds) } });
   expect(app.windowIds().length).toBe(0);
   await app.reopen();
   expect(app.window("main").state()?.visible).toBe(true);
+  expect(app.window("main").state()?.bounds.origin.x).toBe(bounds.origin.x);
+  expect(app.window("main").state()?.bounds.size.width).toBe(bounds.size.width);
   await app.window("main").pressClose();
   expect(app.window("main").state()?.visible).toBe(false);
   await app.reopen();
   expect(app.window("main").state()?.visible).toBe(true);
+  expect(app.window("main").state()?.bounds.origin.y).toBe(bounds.origin.y);
+  expect(app.window("main").state()?.bounds.size.height).toBe(bounds.size.height);
 });
 
 test("create, complete, reopen, delete and restore a task", async () => {
@@ -22,6 +28,12 @@ test("create, complete, reopen, delete and restore a task", async () => {
   expect(app.texts()).toContain("一");
   await app.press("due-next");
   await app.press("due-prev");
+  await app.press("due-tab-reminder");
+  await app.press("due-reminder-due");
+  await app.press("due-tab-repeat");
+  await app.press("due-repeat-daily");
+  await app.press("due-repeat-none");
+  await app.press("due-tab-date");
   await app.press("due-tomorrow");
   await app.clear("due-hour");
   await app.type("due-hour", "25");
@@ -36,8 +48,8 @@ test("create, complete, reopen, delete and restore a task", async () => {
   const date = `${year}-${number.padStart(2, "0")}-15`;
   await app.press(`due-day-${date}`);
   await app.press("due-save");
-  expect(app.texts()).toContain(`${date} 09:35`);
   await app.waitFor("due-label-1");
+  expect(app.texts().some(t => t.endsWith("09:35"))).toBe(true);
   await app.press("search-toggle");
   await app.type("search-input", "coffee");
   expect(app.texts()).toContain("没有匹配的任务");
@@ -61,7 +73,7 @@ test("create, complete, reopen, delete and restore a task", async () => {
   const reopened = await open("./PanelEntry.tsx", { platform: "windows" });
   expect(reopened.texts()).toContain("Buy green tea");
   await reopened.waitFor("due-label-1");
-  expect(reopened.texts()).toContain(`${date} 09:35`);
+  expect(reopened.texts().some(t => t.endsWith("09:35"))).toBe(true);
   await reopened.press("due-1");
   await reopened.press("due-clear");
   await reopened.press("groups-open");
@@ -96,6 +108,22 @@ test("create, complete, reopen, delete and restore a task", async () => {
   await reopened.press("group-confirm-delete");
   await reopened.press("group-select-ungrouped");
   expect(reopened.texts()).toContain("Buy green tea");
+  await reopened.press("pin-1");
+  await reopened.type("todo-input", "Another task");
+  await reopened.press("todo-add");
+  const first = () => reopened.texts().indexOf("Another task") < reopened.texts().indexOf("Buy green tea");
+  expect(first()).toBe(true);
+  await reopened.drag("edit-2", { y: 55 });
+  await reopened.waitUntil(() => !first());
+  await reopened.press("batch-open");
+  await reopened.press("batch-select");
+  await reopened.press("toggle-2");
+  await reopened.press("batch-open");
+  await reopened.press("batch-complete");
+  await reopened.press("batch-open");
+  await reopened.press("batch-archive");
+  await reopened.press("batch-confirm");
+  await reopened.waitFor("1 项");
 });
 
 test("settings expose only available preferences and reject unconfirmed HTTP", async () => {
@@ -103,7 +131,8 @@ test("settings expose only available preferences and reject unconfirmed HTTP", a
   await app.press("settings-open");
   expect(app.texts()).toContain("字号");
   expect(app.texts()).toContain("默认筛选");
-  expect(/专注|便签|附件|提醒|开机/.test(app.texts().join(""))).toBe(false);
+  expect(app.texts()).toContain("今天");
+  expect(/专注|便签|附件|四象限/.test(app.texts().join(""))).toBe(false);
   expect(app.texts()).toContain("显示 / 隐藏面板快捷键");
   await app.waitUntil(() => !app.texts().includes("正在注册快捷键…"));
   expect(app.texts()).toContain("Ctrl + Shift + E");
@@ -156,4 +185,55 @@ test("settings expose only available preferences and reject unconfirmed HTTP", a
   expect(app.texts().join("").includes("请确认允许 HTTP")).toBe(true);
   await app.press("settings-back");
   await app.waitFor("todo-input");
+});
+
+test("quick preview, literal input, task details and batch selection", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  await app.type("todo-input", "今天 15:30 项目进展和下一阶段的回归测试计划");
+  await app.waitFor("quick-preview");
+  await app.press("todo-add");
+  await app.press("filter-today");
+  await app.waitFor("项目进展和下一阶段的回归测试计划");
+  await app.press("batch-open");
+  await app.press("batch-select");
+  await app.press("batch-open");
+  await app.press("batch-select-all");
+  await app.press("batch-open");
+  await app.waitFor("batch-complete");
+  await app.press("batch-exit");
+  await app.press("filter-all");
+  await app.type("todo-input", "明天 10:30 开会");
+  await app.press("quick-literal");
+  await app.press("todo-add");
+  expect(app.texts()).toContain("明天 10:30 开会");
+  await app.press("filter-today");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("edit-note");
+  await app.type("edit-note", "核对实验记录");
+  await app.press("edit-important");
+  await app.press("edit-save");
+  await app.waitFor("核对实验记录");
+});
+
+test("local exchange exports, previews and confirms JSON", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  const now = Date.now();
+  const payload = JSON.stringify({ format_version: 1, exported_at: now, todos: [], groups: [{
+    uuid: "ab5c4693-a836-4560-ba8d-3d9b710fa035", name: "Imported", color: "blue", sort_order: 1024,
+    created_at: now, updated_at: now, deleted_at: null,
+  }] });
+  app.onPick(() => [{ name: "groups.json", data: new TextEncoder().encode(payload) }]);
+  await app.press("settings-open");
+  await app.scroll("settings-scroll", 1100);
+  await app.press("data-export");
+  await app.waitUntil(() => app.texts().some(t => t.endsWith(".json")));
+  await app.press("data-backup");
+  await app.waitUntil(() => app.texts().some(t => t.endsWith(".sqlite3")));
+  await app.press("data-import");
+  await app.waitFor("data-confirm");
+  await app.press("data-confirm");
+  await app.waitFor("已合并任务和分组");
+  await app.press("data-import");
+  await app.waitFor("预览完成，任务和分组均无变更");
 });

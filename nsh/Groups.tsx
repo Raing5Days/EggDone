@@ -1,3 +1,4 @@
+import { menuState } from "./TaskMenu";
 import { List, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
 import type { TodoGroup } from "../src/lib/types";
@@ -26,12 +27,13 @@ function groupColor(color?: string) {
 export function Groups(props: {
   groups: () => TodoGroup[];
   taskId?: number;
+  compact?: () => boolean;
   selected: () => string | null;
   dispatch: (command: GroupCommand) => boolean;
   onSelect: (uuid: string | null) => boolean;
 }) {
   const moving = props.taskId !== undefined;
-  const open = signal(false);
+  const open = menuState();
   const expanded = signal<string | null>(null);
   const current = () => props.groups().find(g => g.uuid === props.selected());
   function choose(uuid: string | null) {
@@ -102,13 +104,13 @@ export function Groups(props: {
         borderColor: "#E9DCC3", backgroundColor: "#FFFCF2DE", backdropFilter: "blur(14px)",
         boxShadow: "0 6px 18px #50360624" }}
       trigger={
-        <View role="button" testID={moving ? `move-${props.taskId}` : "groups-open"} hoverStyle={hover}
+        <View role="button" accessibilityLabel={current()?.name ?? (moving ? "移动到分组" : "分组")} testID={moving ? `move-${props.taskId}` : "groups-open"} hoverStyle={hover}
           style={{ ...button, ...row, gap: 6, justifyContent: "flex-start", maxWidth: moving ? 74 : 372,
             backgroundColor: moving ? "#F8F5EE" : "#FFF2CF" }}>
           <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: groupColor(current()?.color) }} />
-          <Text style={{ flexShrink: 1, numberOfLines: 1, fontSize: 12 * fontScale(), color: ink }}>
+          {!props.compact?.() && <Text style={{ flexShrink: 1, numberOfLines: 1, fontSize: 12 * fontScale(), color: ink }}>
             {current()?.name ?? (moving ? "分组" : props.selected() === "all" ? "全部分组" : "未分组")}
-          </Text>
+          </Text>}
           <Text style={{ color: "#796F60", fontSize: 11 }}>{open() ? "▴" : "▾"}</Text>
         </View>
       }>

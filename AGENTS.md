@@ -26,6 +26,8 @@ MVP 核心链路必须保持可用：
 - Tauri 和 NSH 共用 `eggdone-core/`。SQLite 迁移在 `eggdone-core/src/db.rs`，任务、分组和重复逻辑在 `todos.rs`，本地日历换算在 `schedule.rs`。这里不依赖窗口框架。新增任务操作优先复用同一连接级函数。
 - `nsh/App.tsx` 管理原生窗口和托盘，`Panel.tsx` 用 `Todos.dispatch` 调用 `nsh/ext/eggdone-native/` 中的 Rust 模块，再由 `eggdone_core::dispatch_on` 分派到共享逻辑。NSH 与 Tauri 默认使用独立的数据目录。
 - `nsh/Groups.tsx` 管理分组，`nsh/Settings.tsx` 只展示 NSH 已迁移的设置。`nsh/sync.ts` 通过 `Todos.cloud` 调用 `cloud.rs`，复用 `src-tauri/src/s3_sync.rs` 和 `sync.rs` 的协议与合并逻辑。NSH 只同步任务和分组，测试使用临时数据库和本地模拟 S3 服务。
+- `nsh/runtime.ts` 在托盘生命周期内维护任务和分组、检测 SQLite 外部变更、处理同步请求和通知。`WindowSettings.tsx` 持久化窗口布局，`Shortcut.tsx` 管理默认 `Ctrl+Shift+E` 和按键录入。`desktop.rs` 处理 Windows 提醒和登录启动，`exchange.rs` 处理任务与分组数据交换、备份。
+- `eggdone-core/src/quick.rs` 是 NSH 快捷新增、CLI、MCP 的共同语法入口。`pnpm cli:build` 构建 `eggdone-cli`，命令和 MCP 约定见 [NSH_CLI.md](docs/NSH_CLI.md)。接口测试必须使用临时 `EGGDONE_NSH_TEST_DIR`，不得使用真实任务库或修改登录启动项。
 - Windows x64 用 `pnpm nsh:dev` 启动，工具链及缓存策略见 [README](README.md#nsh-桌面预览版)。修改 NSH 时运行 `pnpm nsh:check`、`pnpm nsh:test` 和 `pnpm nsh:build`。通过脚本创建临时测试数据库，勿直接运行 `nsh test`。`nsh/.nsh/` 为生成目录。
 
 ## Tauri 架构边界

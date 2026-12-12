@@ -15,9 +15,9 @@ enum Request {
     Sync,
 }
 
-pub async fn run(request: String) -> Result<String, String> {
+pub(super) fn worker() -> Result<&'static tokio::runtime::Runtime, String> {
     static WORKER: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    let worker = WORKER
+    WORKER
         .get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(1)
@@ -26,7 +26,11 @@ pub async fn run(request: String) -> Result<String, String> {
                 .map_err(|error| error.to_string())
         })
         .as_ref()
-        .map_err(Clone::clone)?;
+        .map_err(Clone::clone)
+}
+
+pub async fn run(request: String) -> Result<String, String> {
+    let worker = worker()?;
     let request = serde_json::from_str(&request).map_err(|_| "同步请求格式无效")?;
     worker
         .spawn(async move {

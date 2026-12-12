@@ -126,19 +126,20 @@ function checkRemote() {
 
 export function startSync(reload: () => void) {
   refresh = reload;
-  const panel = currentWindow();
   const load = setTimeout(reloadSettings, 0);
-  let first = true;
-  effect(() => {
-    if (!panel.state()?.focused) return;
-    if (!first) untracked(checkRemote);
-    first = false;
-    const poll = setInterval(checkRemote, 60_000);
-    cleanup(() => clearInterval(poll));
-  });
   return () => {
     clearTimeout(timer);
     clearTimeout(load);
     refresh = undefined;
   };
+}
+
+export function watchFocus() {
+  const panel = currentWindow();
+  effect(() => {
+    if (!panel.state()?.focused) return;
+    untracked(checkRemote);
+    const poll = setInterval(checkRemote, 60_000);
+    cleanup(() => clearInterval(poll));
+  });
 }

@@ -1,10 +1,14 @@
+import { QuickHelp } from "./QuickAdd";
+import { WindowSettings } from "./WindowSettings";
+import { Startup } from "./Startup";
+import { DataSettings } from "./DataSettings";
 import { computed, Scroll, signal, Storage, Text, View } from "nsh";
 import { Shortcut } from "./Shortcut";
 import { Input } from "nsh/base";
 import { busy, deleteCredentials, failed, reloadSettings, save, settings, status, syncNow, testConnection } from "./sync";
 import type { SyncSettings, SaveSyncSettings } from "./sync";
 
-type Filter = "all" | "active" | "done";
+type Filter = "all" | "active" | "done" | "today";
 
 function editableSettings(saved: SyncSettings | null): SaveSyncSettings {
   return {
@@ -23,7 +27,7 @@ export const fontScale = signal<number>(1);
 const defaultFilter = signal<Filter | "last">("all");
 const lastFilter = signal<Filter>("all");
 const storageError = signal("");
-const isFilter = (s: string | null): s is Filter => s === "all" || s === "active" || s === "done";
+const isFilter = (s: string | null): s is Filter => s === "all" || s === "active" || s === "done" || s === "today";
 
 function preference(key: string, apply: (value: string | null) => void) {
   let changed = false;
@@ -133,7 +137,7 @@ export function Settings(props: { onClose: () => void }) {
 
   return (
     <View testID="settings" style={{ flex: 1, backgroundColor: "#FFFBF2" }}>
-      <View style={{ ...row, paddingHorizontal: 16, paddingVertical: 10, gap: 12 }}>
+      <View desktop={{ windowDrag: true }} style={{ ...row, paddingHorizontal: 16, paddingVertical: 10, gap: 12 }}>
         <View testID="settings-back" role="button" onPress={props.onClose} style={{ ...button, paddingHorizontal: 12, backgroundColor: "#FFF2CF" }}
           hoverStyle={{ backgroundColor: "#FFE6A0" }}>
           <Text style={{ color: ink, fontSize: size(13) }}>‹ 返回</Text>
@@ -149,7 +153,7 @@ export function Settings(props: { onClose: () => void }) {
           </View>
           <Text style={{ color: ink, fontWeight: 700, fontSize: size(14) }}>默认筛选</Text>
           <View style={row}>
-            {(["all", "active", "done", "last"] as const).map((mode, i) => choice(`default-${mode}`, ["全部", "待办", "已完成", "上次"][i],
+            {(["all", "active", "today", "done", "last"] as const).map((mode, i) => choice(`default-${mode}`, ["全部", "待办", "今天", "已完成", "上次"][i],
               () => defaultFilter() === mode, () => { defaultFilter.set(mode); filterPref.write(mode); }))}
           </View>
           <Shortcut scale={fontScale} />
@@ -192,6 +196,9 @@ export function Settings(props: { onClose: () => void }) {
             </View>
           ) : <View style={row}>{action("delete", "删除本机凭据", () => !locked(), () => confirming.set(true), true)}</View>)}
         </View>
+        <View style={card}><WindowSettings scale={fontScale} /><Startup scale={fontScale} /></View>
+        <DataSettings scale={fontScale} />
+        <View style={card}><QuickHelp /></View>
       </Scroll>
     </View>
   );

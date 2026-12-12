@@ -367,8 +367,51 @@ pub fn set_todo_completed_in_connection(
     })
 }
 
+pub(crate) fn update_details(
+    connection: &mut Connection,
+    id: i64,
+    title: String,
+    note: Option<String>,
+    priority: i64,
+    scope: String,
+    expected_updated_at: i64,
+) -> Result<(), String> {
+    // Lock before checking the version, including when a CLI writer is active.
+    let tx = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let old = find_todo(&tx, id)?
+        .filter(|t| {
+            t.deleted_at.is_none() && t.archived_at.is_none() && t.updated_at == expected_updated_at
+        })
+        .ok_or("任务已被修改或删除，请保留草稿后重新打开")?;
+    if old.title != title {
+        write_title(&tx, id, &title, Some(&scope))?;
+    }
+    if old.note != note {
+        write_note(&tx, id, note, Some(&scope))?;
+    }
+    if old.priority != priority {
+        set_todo_priority_in_connection(&tx, id, priority)?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn update_todo_title_in_connection(
     connection: &mut Connection,
+    id: i64,
+    title: &str,
+    repeat_scope: Option<&str>,
+) -> Result<TodoEdit, String> {
+    let tx = connection.transaction().map_err(database_error)?;
+    let result = write_title(&tx, id, title, repeat_scope)?;
+    tx.commit().map_err(database_error)?;
+    Ok(result)
+}
+
+fn write_title(
+    connection: &Connection,
     id: i64,
     title: &str,
     repeat_scope: Option<&str>,
@@ -385,10 +428,9 @@ pub fn update_todo_title_in_connection(
     let now = now_millis();
     let updated_by = device_id(connection).map_err(database_error)?;
 
-    let transaction = connection.transaction().map_err(database_error)?;
     let mut changed = 0;
     for todo_id in &ids {
-        changed += transaction
+        changed += connection
             .execute(
                 "
             UPDATE todos
@@ -400,7 +442,6 @@ pub fn update_todo_title_in_connection(
             )
             .map_err(database_error)?;
     }
-    transaction.commit().map_err(database_error)?;
 
     if changed == 0 {
         return Err("任务不存在".to_string());
@@ -417,6 +458,18 @@ pub fn update_todo_note_in_connection(
     note: Option<String>,
     repeat_scope: Option<&str>,
 ) -> Result<TodoEdit, String> {
+    let tx = connection.transaction().map_err(database_error)?;
+    let result = write_note(&tx, id, note, repeat_scope)?;
+    tx.commit().map_err(database_error)?;
+    Ok(result)
+}
+
+fn write_note(
+    connection: &Connection,
+    id: i64,
+    note: Option<String>,
+    repeat_scope: Option<&str>,
+) -> Result<TodoEdit, String> {
     let note = normalize_todo_note(note)?;
     let target = find_todo(connection, id)?
         .filter(|todo| todo.deleted_at.is_none() && todo.archived_at.is_none())
@@ -426,10 +479,9 @@ pub fn update_todo_note_in_connection(
     let now = now_millis();
     let updated_by = device_id(connection).map_err(database_error)?;
 
-    let transaction = connection.transaction().map_err(database_error)?;
     let mut changed = 0;
     for todo_id in &ids {
-        changed += transaction
+        changed += connection
             .execute(
                 "
             UPDATE todos
@@ -441,7 +493,6 @@ pub fn update_todo_note_in_connection(
             )
             .map_err(database_error)?;
     }
-    transaction.commit().map_err(database_error)?;
 
     if changed == 0 {
         return Err("任务不存在".to_string());

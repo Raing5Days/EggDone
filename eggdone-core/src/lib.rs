@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 pub mod db;
+pub mod quick;
 pub mod schedule;
 pub mod todos;
 
@@ -10,11 +11,49 @@ pub mod todos;
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
     List,
+    Parse {
+        title: String,
+    },
+    Syntax,
+    Quick {
+        title: String,
+        group_uuid: Option<String>,
+    },
+    Schedule {
+        id: i64,
+        due_at: Option<i64>,
+        reminder_at: Option<i64>,
+        repeat_rule: Option<String>,
+        scope: Option<String>,
+    },
+    Details {
+        id: i64,
+        title: String,
+        note: Option<String>,
+        priority: i64,
+        scope: String,
+        expected_updated_at: i64,
+    },
+    Note {
+        id: i64,
+        note: Option<String>,
+        scope: Option<String>,
+    },
+    Priority {
+        id: i64,
+        priority: i64,
+    },
+    Reorder {
+        ids: Vec<i64>,
+    },
+    ArchiveCompleted,
+    ClearCompleted,
     Add {
         title: String,
         group_uuid: Option<String>,
     },
     Move {
+        scope: Option<String>,
         id: i64,
         group_uuid: Option<String>,
     },
@@ -41,12 +80,14 @@ enum Request {
         completed: bool,
     },
     Delete {
+        scope: Option<String>,
         id: i64,
     },
     Restore {
         id: i64,
     },
     Edit {
+        scope: Option<String>,
         id: i64,
         title: String,
     },
@@ -79,11 +120,70 @@ fn parse_request(request: &str) -> Result<Request, String> {
 fn apply(connection: &mut rusqlite::Connection, request: Request) -> Result<String, String> {
     match request {
         Request::List => {}
+        Request::Parse { title } => return Ok(quick::parse(connection, &title)?.to_string()),
+        Request::Syntax => return Ok(quick::syntax().to_string()),
+        Request::Quick { title, group_uuid } => {
+            quick::add(connection, &title, group_uuid)?;
+        }
+        Request::Schedule {
+            id,
+            due_at,
+            reminder_at,
+            repeat_rule,
+            scope,
+        } => {
+            todos::set_todo_schedule_in_connection(
+                connection,
+                id,
+                None,
+                due_at,
+                reminder_at,
+                repeat_rule,
+                scope.as_deref(),
+            )?;
+        }
+        Request::Details {
+            id,
+            title,
+            note,
+            priority,
+            scope,
+            expected_updated_at,
+        } => {
+            todos::update_details(
+                connection,
+                id,
+                title,
+                note,
+                priority,
+                scope,
+                expected_updated_at,
+            )?;
+        }
+        Request::Note { id, note, scope } => {
+            todos::update_todo_note_in_connection(connection, id, note, scope.as_deref())?;
+        }
+        Request::Priority { id, priority } => {
+            todos::set_todo_priority_in_connection(connection, id, priority)?;
+        }
+        Request::Reorder { ids } => {
+            todos::reorder_todos_in_connection(connection, &ids)?;
+        }
+        Request::ArchiveCompleted => {
+            todos::archive_completed_todos_in_connection(connection)?;
+        }
+        Request::ClearCompleted => {
+            todos::clear_completed_todos_in_connection(connection)?;
+        }
         Request::Add { title, group_uuid } => {
             todos::create_todo_in_connection(connection, &title, group_uuid)?;
         }
-        Request::Move { id, group_uuid } => {
-            todos::set_todo_group_in_connection(connection, id, group_uuid, None)?;
+        Request::Move {
+            id,
+            group_uuid,
+            scope,
+        } => {
+            todos::set_todo_group_in_connection(connection, id, group_uuid, scope.as_deref())?;
         }
         Request::Groups => return groups(connection),
         Request::CreateGroup { name } => {
@@ -109,14 +209,14 @@ fn apply(connection: &mut rusqlite::Connection, request: Request) -> Result<Stri
         Request::Toggle { id, completed } => {
             todos::set_todo_completed_in_connection(connection, id, completed)?;
         }
-        Request::Delete { id } => {
-            todos::soft_delete_todo_in_connection(connection, id, None)?;
+        Request::Delete { id, scope } => {
+            todos::soft_delete_todo_in_connection(connection, id, scope.as_deref())?;
         }
         Request::Restore { id } => {
             todos::restore_todo_in_connection(connection, id)?;
         }
-        Request::Edit { id, title } => {
-            todos::update_todo_title_in_connection(connection, id, &title, None)?;
+        Request::Edit { id, title, scope } => {
+            todos::update_todo_title_in_connection(connection, id, &title, scope.as_deref())?;
         }
         Request::Due { id, due_at } => {
             todos::set_due_time_in_connection(connection, id, due_at)?;
@@ -211,6 +311,22 @@ mod tests {
         let remaining = run(json!({"op":"list"}));
         assert_eq!(remaining[0]["id"], *id);
         assert!(remaining[0]["group_uuid"].is_null());
+    }
+
+    #[test]
+    fn details_are_atomic_and_reject_stale_versions() {
+        let mut db = db::open(Path::new(":memory:")).unwrap();
+        let initial = dispatch_on(&mut db, r#"{"op":"add","title":"old"}"#).unwrap();
+        let task = &serde_json::from_str::<Value>(&initial).unwrap()[0];
+        let mut req = json!({"op":"details","id":task["id"],"title":"new","note":"memo","priority":9,"scope":"single","expected_updated_at":task["updated_at"]});
+        assert!(dispatch_on(&mut db, &req.to_string()).is_err());
+        assert_eq!(dispatch_on(&mut db, r#"{"op":"list"}"#).unwrap(), initial);
+        req["priority"] = json!(1);
+        assert!(dispatch_on(&mut db, &req.to_string())
+            .unwrap()
+            .contains("memo"));
+        req["expected_updated_at"] = json!(-1);
+        assert!(dispatch_on(&mut db, &req.to_string()).is_err());
     }
 
     #[test]

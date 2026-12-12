@@ -4,6 +4,8 @@ use std::path::PathBuf;
 mod cloud;
 #[cfg(test)]
 mod cloud_test;
+mod desktop;
+mod exchange;
 
 // Compile the existing desktop protocol without linking the Tauri runtime.
 use eggdone_core::{db, schedule};
@@ -82,6 +84,19 @@ fn execute(request: &str) -> Result<String, String> {
         Some(connection) => connection,
         None => slot.insert(eggdone_core::db::open(&database_path()?).map_err(|e| e.to_string())?),
     };
+    if request == r#"{"op":"watch"}"# {
+        // data_version changes only for commits from another connection.
+        let version: i64 = connection
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .map_err(|e| e.to_string())?;
+        let flag = std::path::Path::new(connection.path().ok_or("Missing database path")?)
+            .with_file_name("sync-request");
+        return Ok(serde_json::json!({"version":version,"sync":flag.is_file()}).to_string());
+    }
+    if request == r#"{"op":"ack_sync"}"# {
+        let _ = std::fs::remove_file(database_path()?.with_file_name("sync-request"));
+        return Ok("null".into());
+    }
     eggdone_core::dispatch_on(connection, request)
 }
 
@@ -95,6 +110,20 @@ impl Todos {
     /// Run credential and signed S3 operations off the panel's event loop.
     pub async fn cloud(request: String) -> Result<String, String> {
         cloud::run(request).await
+    }
+
+    /// Check local Windows reminders or read and update login startup.
+    pub fn desktop(request: String) -> String {
+        desktop::run(&request)
+            .unwrap_or_else(|error| serde_json::json!({"error":error}).to_string())
+    }
+
+    /// Run file exports, backups and imports outside the UI thread.
+    pub async fn exchange(request: String) -> Result<String, String> {
+        cloud::worker()?
+            .spawn_blocking(move || exchange::run(&request))
+            .await
+            .map_err(|e| e.to_string())?
     }
 
     /// Apply a JSON task command and return the refreshed list or an error object.

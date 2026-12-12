@@ -4,7 +4,7 @@
   "version": "1.0.7",
   "build": 1,
   "singleInstance": true,
-  "capabilities": { "application": true, "windows": true, "statusBar": true },
+  "capabilities": { "application": true, "windows": true, "statusBar": true, "picker": true },
   "dependencies": {
     "eggdone-native": { "path": "ext/eggdone-native" }
   }

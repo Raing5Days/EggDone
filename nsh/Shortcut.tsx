@@ -1,11 +1,14 @@
 import { cleanup, signal, Storage, Text, View, type ViewRef } from "nsh";
 import { GlobalShortcut } from "nsh/desktop";
+import { Switch } from "nsh/base";
 
 const defaultKey = "ctrl+shift+e";
 const storageKey = "panelShortcut";
 const modifiers = ["ctrl", "shift", "alt"];
 const display = (key: string) => key.split("+").map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(" + ");
 const saved = signal(defaultKey);
+const enabledKey = "panelShortcutEnabled";
+const enabled = signal(true);
 const busy = signal(false);
 const message = signal("");
 let bindings: Pick<typeof GlobalShortcut, "register" | "unregister"> = GlobalShortcut;
@@ -39,9 +42,11 @@ async function register(key: string, persist: boolean) {
   }
   try {
     if (persist) await Storage.setItem(storageKey, key);
+    if (!enabled()) await Storage.setItem(enabledKey, "true");
     if (toggle !== handler) return false;
     if (changed && active) bindings.unregister(active);
     active = key;
+    enabled.set(true);
     saved.set(key);
     message.set(persist ? `已启用 ${display(key)}` : "");
     return true;
@@ -54,11 +59,13 @@ export function startShortcut(handler: () => void, shortcuts: typeof bindings = 
   bindings = shortcuts;
   toggle = handler;
   busy.set(true);
-  void Storage.getItem(storageKey).then(async value => {
+  void Promise.all([Storage.getItem(storageKey), Storage.getItem(enabledKey)]).then(async ([value, flag]) => {
     if (toggle !== handler) return;
     const key = normalize(value ?? "") || defaultKey;
     saved.set(key);
-    await register(key, false);
+    enabled.set(flag !== "false");
+    message.set("");
+    if (enabled()) await register(key, false);
   }).catch(() => message.set("快捷键未启用，请重新应用")).finally(() => busy.set(false));
   return () => {
     toggle = undefined;
@@ -84,7 +91,9 @@ export function Shortcut(props: { scale: () => number }) {
     }
     stop();
     draft.set(key);
-    message.set("点击应用保存，或再次点击重新录入");
+    message.set(/^(shift\+[a-z0-9]|ctrl\+[acfvxzy])$/.test(key)
+      ? "此组合会占用常用输入或编辑键，建议重新录入"
+      : "点击应用保存，或再次点击重新录入");
   }
   function begin() {
     if (busy()) return;
@@ -101,16 +110,47 @@ export function Shortcut(props: { scale: () => number }) {
     if (!key) return;
     busy.set(true);
     try {
-      if (await register(key, true)) draft.set(null);
+      if (!enabled()) {
+        await Storage.setItem(storageKey, key);
+        saved.set(key);
+        draft.set(null);
+        message.set("快捷键已保存，开启开关后生效");
+      } else if (await register(key, true)) draft.set(null);
     } catch {
       message.set("无法启用或保存快捷键，请重试");
     } finally {
       busy.set(false);
     }
   }
+  async function changeEnabled(checked: boolean) {
+    if (busy() || checked === enabled()) return;
+    stop();
+    busy.set(true);
+    try {
+      if (checked) {
+        await register(saved(), false);
+      } else {
+        await Storage.setItem(enabledKey, "false");
+        if (active) bindings.unregister(active);
+        active = "";
+        enabled.set(false);
+        message.set("");
+      }
+    } catch {
+      message.set("快捷键开关设置失败，请重试");
+    } finally {
+      busy.set(false);
+    }
+  }
   return (
     <View style={{ gap: 7 }}>
-      <Text style={{ fontSize: 14 * props.scale(), fontWeight: 700, color: "#392F21" }}>显示 / 隐藏面板快捷键</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text style={{ fontSize: 14 * props.scale(), fontWeight: 700, color: "#392F21" }}>显示 / 隐藏面板快捷键</Text>
+        <Switch testID="shortcut-enabled" accessibilityLabel="启用全局快捷键" checked={enabled()} disabled={busy()}
+          onChange={({ checked }) => changeEnabled(checked)} style={{ cursor: "pointer" }}
+          trackStyle={{ width: 38, height: 22, padding: 3, borderRadius: 11, backgroundColor: enabled() ? "#FFCA42" : "#CFC6B6" }}
+          thumbStyle={{ width: 16, height: 16, borderRadius: 8, backgroundColor: "#FFFFFF", marginLeft: enabled() ? 16 : 0 }} />
+      </View>
       <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
         <View testID="shortcut-input" role="button" accessibilityLabel="录入全局快捷键" focusable
           ref={node => { field = node; }} onPress={begin} onBlur={stop}
@@ -134,7 +174,7 @@ export function Shortcut(props: { scale: () => number }) {
           <Text style={{ color: "#392F21", fontSize: 12 * props.scale() }}>应用</Text>
         </View>
       </View>
-      <Text style={{ fontSize: 12 * props.scale(), color: "#796F60" }}>{busy() ? "正在注册快捷键…" : message() || (recording() ? "按 Esc 取消录入" : "点击快捷键后直接按下新的组合键")}</Text>
+      <Text style={{ fontSize: 12 * props.scale(), color: "#796F60" }}>{busy() ? "正在注册快捷键…" : message() || (recording() ? "按 Esc 取消录入" : enabled() ? "点击快捷键后直接按下新的组合键" : "全局快捷键已关闭")}</Text>
     </View>
   );
 }
