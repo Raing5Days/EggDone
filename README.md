@@ -39,6 +39,7 @@ pnpm nsh:dev
 首次执行会下载 NSH 0.8.1 和 [huacnlee/cargo](https://huacnlee.github.io/cargo/) 0.103.0-2，校验 SHA-256 后解压到 `node_modules/.eggdone-cargo/`。脚本仅修改子进程环境，关闭分支自动更新，保留系统 Cargo。其他平台需自行将对应版本的 `nsh` 和 `cargo` 加入 PATH。
 
 - `pnpm nsh:check` 检查原生扩展和 TSX，`pnpm nsh:test` 在临时数据库中运行无界面交互测试，`pnpm nsh:build` 构建 QuickJS 应用包。
+- Windows x64 安装 Windows SDK 后，运行 `pnpm nsh:exe` 生成单文件 `package/nsh/EggDone.exe`。只需分发这个文件。首次启动会在 `%LOCALAPPDATA%\com.eggdone.desktop.nsh\images` 缓存图标，任务继续使用本机 NSH 数据库。请先从托盘退出开发版，以免同时占用快捷键。双击后从托盘或用 `Ctrl+Shift+E` 打开面板。
 - `pnpm cargo:fast test --manifest-path eggdone-core/Cargo.toml` 使用同一 Cargo 分支测试共享核心。将路径换成 `src-tauri/Cargo.toml` 可测试 Tauri 后端。
 - 该分支把中间产物放在用户 Cargo 目录的 `targets/` 下，按依赖版本、特性与编译配置复用，并自动清理过期缓存。它会忽略 `--target-dir` 和 `CARGO_TARGET_DIR`。首次构建原生宿主仍需编译依赖，调试 TSX 时保持 `pnpm nsh:dev` 运行即可热更新。
 

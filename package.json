@@ -7,6 +7,7 @@
     "dev": "vite dev",
     "nsh:dev": "node scripts/nsh.mjs run",
     "nsh:build": "node scripts/nsh.mjs build",
+    "nsh:exe": "node scripts/nsh-exe.mjs",
     "nsh:check": "node scripts/nsh.mjs check",
     "nsh:test": "node scripts/nsh.mjs test",
     "cli:build": "cargo build --release --locked --manifest-path eggdone-core/Cargo.toml --bin eggdone-cli",
