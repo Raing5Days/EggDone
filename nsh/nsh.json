@@ -1,0 +1,11 @@
+{
+  "name": "EggDone",
+  "id": "com.eggdone.desktop.nsh",
+  "version": "1.0.7",
+  "build": 1,
+  "singleInstance": true,
+  "capabilities": { "application": true, "windows": true, "statusBar": true },
+  "dependencies": {
+    "eggdone-native": { "path": "ext/eggdone-native" }
+  }
+}

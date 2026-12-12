@@ -1,0 +1,181 @@
+import { List, signal, Text, View } from "nsh";
+import { Input, Popover } from "nsh/base";
+import type { TodoGroup } from "../src/lib/types";
+import { fontScale } from "./Settings";
+
+export type GroupCommand =
+  | { op: "groups" }
+  | { op: "create_group"; name: string }
+  | { op: "rename_group"; uuid: string; name: string }
+  | { op: "color_group"; uuid: string; color: string }
+  | { op: "reorder_groups"; uuids: string[] }
+  | { op: "delete_group"; uuid: string };
+
+const colors: Record<string, string> = {
+  yellow: "#FFCA42", green: "#79C39C", blue: "#72AEE7", peach: "#EF9979", lavender: "#B19ADD", gray: "#A3A6AB",
+};
+const ink = "#392F21";
+const row = { flexDirection: "row", alignItems: "center", gap: 4 } as const;
+const button = { height: 32, justifyContent: "center", paddingHorizontal: 7, borderRadius: 8, cursor: "pointer" } as const;
+const hover = { backgroundColor: "#FFEDBD" };
+
+function groupColor(color?: string) {
+  return colors[color ?? "gray"] ?? colors.gray;
+}
+
+export function Groups(props: {
+  groups: () => TodoGroup[];
+  taskId?: number;
+  selected: () => string | null;
+  dispatch: (command: GroupCommand) => boolean;
+  onSelect: (uuid: string | null) => boolean;
+}) {
+  const moving = props.taskId !== undefined;
+  const open = signal(false);
+  const expanded = signal<string | null>(null);
+  const current = () => props.groups().find(g => g.uuid === props.selected());
+  function choose(uuid: string | null) {
+    if (props.onSelect(uuid)) open.set(false);
+  }
+  const name = signal("");
+  const rename = signal<string | null>(null);
+  const palette = signal<string | null>(null);
+  const deleting = signal<string | null>(null);
+
+  function reset() {
+    name.set("");
+    rename.set(null);
+    palette.set(null);
+    deleting.set(null);
+  }
+
+  function save() {
+    const uuid = rename();
+    const value = name().trim();
+    if (value && props.dispatch(uuid ? { op: "rename_group", uuid, name: value } : { op: "create_group", name: value })) reset();
+  }
+
+  function reorder(uuid: string, direction: number) {
+    const uuids = props.groups().map(g => g.uuid);
+    const index = uuids.indexOf(uuid);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= uuids.length) return;
+    uuids.splice(index, 1);
+    uuids.splice(target, 0, uuid);
+    props.dispatch({ op: "reorder_groups", uuids });
+  }
+
+  function action(id: string, label: string, press: () => void, danger = false) {
+    return (
+      <View role="button" testID={id} onPress={press} style={button} hoverStyle={hover}>
+        <Text style={{ fontSize: 12 * fontScale(), color: danger ? "#A55641" : ink }}>{label}</Text>
+      </View>
+    );
+  }
+
+  function swatch(color: string, label: string) {
+    return (
+      <View testID={`group-color-${color}`} role="button" accessibilityLabel={label}
+        style={{ width: 28, height: 28, borderRadius: 14, cursor: "pointer", backgroundColor: groupColor(color) }}
+        onPress={() => {
+          const uuid = palette();
+          if (uuid && props.dispatch({ op: "color_group", uuid, color })) palette.set(null);
+        }} />
+    );
+  }
+
+  function option(id: string, label: string, uuid: string | null) {
+    return (
+      <View role="button" testID={id} onPress={() => choose(uuid)} hoverStyle={hover}
+        style={{ ...button, ...row, gap: 8, backgroundColor: props.selected() === uuid ? "#FFEDBD" : "transparent" }}>
+        <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: uuid ? colors.yellow : colors.gray }} />
+        <Text style={{ flex: 1, fontSize: 13 * fontScale(), color: ink }}>{label}</Text>
+        {props.selected() === uuid && <Text style={{ color: ink }}>✓</Text>}
+      </View>
+    );
+  }
+
+  return (
+    <Popover open={open()} onOpenChange={e => { reset(); expanded.set(null); open.set(e.open); }}
+      align={moving ? "end" : "start"} offset={5} margin={10}
+      popupStyle={{ width: moving ? 196 : 316, padding: 8, gap: 4, borderRadius: 14, borderWidth: 1,
+        borderColor: "#E9DCC3", backgroundColor: "#FFFCF2DE", backdropFilter: "blur(14px)",
+        boxShadow: "0 6px 18px #50360624" }}
+      trigger={
+        <View role="button" testID={moving ? `move-${props.taskId}` : "groups-open"} hoverStyle={hover}
+          style={{ ...button, ...row, gap: 6, justifyContent: "flex-start", maxWidth: moving ? 74 : 372,
+            backgroundColor: moving ? "#F8F5EE" : "#FFF2CF" }}>
+          <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: groupColor(current()?.color) }} />
+          <Text style={{ flexShrink: 1, numberOfLines: 1, fontSize: 12 * fontScale(), color: ink }}>
+            {current()?.name ?? (moving ? "分组" : props.selected() === "all" ? "全部分组" : "未分组")}
+          </Text>
+          <Text style={{ color: "#796F60", fontSize: 11 }}>{open() ? "▴" : "▾"}</Text>
+        </View>
+      }>
+      {moving && <Text style={{ padding: 5, color: "#796F60", fontSize: 12 * fontScale() }}>移动到分组</Text>}
+      {!moving && option("group-select-all", "全部分组", "all")}
+      {option("group-select-ungrouped", "未分组", null)}
+      {palette() !== null && (
+        <View style={{ ...row, justifyContent: "space-between" }}>
+          {swatch("yellow", "黄色")}{swatch("green", "绿色")}{swatch("blue", "蓝色")}
+          {swatch("peach", "桃色")}{swatch("lavender", "紫色")}{swatch("gray", "灰色")}
+          {action("group-color-cancel", "取消", () => palette.set(null))}
+        </View>
+      )}
+      {deleting() !== null && (
+        <View style={{ padding: 8, borderRadius: 10, backgroundColor: "#FFEAE2" }}>
+          <Text style={{ color: ink, numberOfLines: 2, fontSize: 13 * fontScale() }}>{`删除「${props.groups().find(g => g.uuid === deleting())?.name ?? ""}」？`}</Text>
+          <View style={row}>
+            <Text style={{ flex: 1, color: ink, fontSize: 12 * fontScale() }}>任务将移至未分组</Text>
+            {action("group-cancel-delete", "取消", () => deleting.set(null))}
+            {action("group-confirm-delete", "确认删除", () => {
+              const uuid = deleting();
+              if (uuid && props.dispatch({ op: "delete_group", uuid })) deleting.set(null);
+            }, true)}
+          </View>
+        </View>
+      )}
+      {props.groups().length > 0 && (
+        <List each={props.groups()} keyExtractor={g => g.uuid} estimatedItemSize={36}
+          style={{ height: Math.min(props.groups().length * 36 + (expanded() ? 36 : 0), moving ? 144 : 108) }}>
+          {item => (
+            <View style={{ borderRadius: 10, paddingVertical: 2, backgroundColor: props.selected() === item().uuid ? "#FFF0C2" : "transparent" }}>
+              <View style={row}>
+                <View testID={`group-select-${item().id}`} role="button" onPress={() => choose(item().uuid)}
+                  style={{ ...button, ...row, flex: 1, justifyContent: "flex-start", gap: 8 }} hoverStyle={hover}>
+                  <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: groupColor(item().color) }} />
+                  <Text style={{ flex: 1, numberOfLines: 1, color: ink, fontSize: 14 * fontScale(), fontWeight: 600 }}>{item().name}</Text>
+                  <Text style={{ color: ink, fontSize: 12 * fontScale() }}>{props.selected() === item().uuid ? "✓" : ""}</Text>
+                </View>
+                {!moving && action(`group-more-${item().id}`, "•••", () => {
+                  reset();
+                  expanded.set(expanded() === item().uuid ? null : item().uuid);
+                })}
+              </View>
+              {!moving && expanded() === item().uuid && (
+                <View style={{ ...row, justifyContent: "space-between" }}>
+                  {action(`group-rename-${item().id}`, "改名", () => { reset(); rename.set(item().uuid); name.set(item().name); })}
+                  {action(`group-color-${item().id}`, "颜色", () => { reset(); palette.set(item().uuid); })}
+                  {action(`group-up-${item().id}`, "上移", () => reorder(item().uuid, -1))}
+                  {action(`group-down-${item().id}`, "下移", () => reorder(item().uuid, 1))}
+                  {action(`group-delete-${item().id}`, "删除", () => { reset(); deleting.set(item().uuid); }, true)}
+                </View>
+              )}
+            </View>
+          )}
+        </List>
+      )}
+      {!moving && (
+        <View style={{ ...row, backgroundColor: "#FFFFFF", borderRadius: 10, padding: 5, paddingLeft: 10 }}>
+          <Input testID="group-input" placeholder={rename() ? "修改分组名称" : "新分组名称"} value={name()}
+            style={{ flex: 1, minWidth: 0, height: 34, color: ink, fontSize: 14 * fontScale() }}
+            onChange={e => name.set(e.value)} onSubmit={save} />
+          {rename() !== null && action("group-cancel", "取消", reset)}
+          <View role="button" testID={rename() ? "group-save" : "group-create"} style={{ ...button, backgroundColor: colors.yellow }} onPress={save}>
+            <Text style={{ fontSize: 13 * fontScale(), color: ink }}>{rename() ? "保存" : "＋ 新建"}</Text>
+          </View>
+        </View>
+      )}
+    </Popover>
+  );
+}

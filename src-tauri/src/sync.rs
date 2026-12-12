@@ -173,9 +173,12 @@ pub(crate) fn merge_remote_document(
     remote: &SyncDocument,
     generated_at: i64,
 ) -> Result<SyncDocument, String> {
-    let local = build_document(connection, generated_at)?;
+    // The NSH panel can write through another connection while sync is running.
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    let local = build_document(&transaction, generated_at)?;
     let merged = merge_documents(&local, remote, generated_at)?;
-    let transaction = connection.transaction().map_err(database_error)?;
 
     for group in &merged.groups {
         transaction

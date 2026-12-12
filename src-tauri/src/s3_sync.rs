@@ -457,6 +457,16 @@ pub async fn upload_document(
     document: &SyncDocument,
     remote: &RemoteSyncObject,
 ) -> Result<UploadOutcome, String> {
+    upload_document_with_etag(prepared, document, remote)
+        .await
+        .map(|(outcome, _)| outcome)
+}
+
+pub async fn upload_document_with_etag(
+    prepared: &PreparedManualSync,
+    document: &SyncDocument,
+    remote: &RemoteSyncObject,
+) -> Result<(UploadOutcome, Option<String>), String> {
     let content = serde_json::to_vec_pretty(document)
         .map_err(|error| format!("生成同步文件失败：{error}"))?;
     let (header_name, header_value) = upload_condition(remote.etag.as_deref());
@@ -475,7 +485,17 @@ pub async fn upload_document(
         .await
         .map_err(|error| format!("上传同步文件失败：{error}"))?;
 
-    classify_upload_status(response.status_code())
+    // A later HEAD could observe another writer's version before we merge it.
+    let etag = response
+        .headers()
+        .into_iter()
+        .find_map(|(name, value)| name.eq_ignore_ascii_case("etag").then_some(value))
+        .or_else(|| {
+            // rust-s3's PUT backend may return the ETag as the response body.
+            let tag = response.as_str().ok()?.trim();
+            (tag.starts_with('"') && tag.ends_with('"')).then(|| tag.to_owned())
+        });
+    Ok((classify_upload_status(response.status_code())?, etag))
 }
 
 pub async fn upload_note_document(

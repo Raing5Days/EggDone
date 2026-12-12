@@ -1,0 +1,2 @@
+# Match the shared protocol modules compiled by the Tauri crate.
+style_edition = "2021"

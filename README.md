@@ -6,6 +6,36 @@ EggDone 是一个轻量级、跨平台、托盘常驻的 Todo 桌面应用。应
 
 项目中的「拖拖蛋」是原创吉祥物：慵懒蛋黄角色配合任务勾选牌。
 
+## NSH 桌面预览版
+
+`nsh/` 使用 [NSH](https://github.com/longbridge/nsh) 的原生 TSX 界面和 Rust 扩展。它与 Tauri 版共用 `eggdone-core/` 的 SQLite 迁移、日期换算和任务操作。主入口 `pnpm tauri dev` 保留完整功能。
+
+NSH 支持托盘显隐、创建、编辑、完成与取消完成、置顶、删除与撤销、搜索和状态筛选。点击分组栏展开局部下拉菜单，可切换或新建分组。点击组名旁的「•••」可改名、改色、调整顺序或删除分组。选中分组后新增的任务自动归入该组。点击任务行的分组标签即可就地选择目标分组。点击菜单外或按 Esc 收起菜单。删除分组会保留任务并将其移至未分组。
+
+任务行右侧的三个图标依次为时钟、图钉和垃圾桶。点击时钟展开本地日历，金色描边标出今天，黄色底标出所选日期。可直接选择日期或点击「今天」「明天」，按 24 小时制分别输入小时和分钟，保存后预计完成时间显示在任务标题下方。普通任务可清除时间，重复任务须保留到期时间。NSH 暂不投递系统提醒。点击图钉切换置顶，点击垃圾桶删除后可撤销。
+
+NSH 启动后，按 `Ctrl + Shift + E` 显示面板，再按一次隐藏。在「设置 → 显示 / 隐藏面板快捷键」点击当前快捷键，直接按下新组合键后点击「应用」。按 Esc 可取消录入，也可点击「恢复默认」。支持 Ctrl、Shift、Alt 搭配字母、数字或 F1–F12。修改立即生效并保存在本机，新组合注册失败时保留原快捷键。
+
+设置页还提供字号、默认筛选（全部、待办、已完成、上次）和 AWS S3 / MinIO 同步。AWS 可留空 Endpoint，MinIO 填完整服务地址并按服务端配置选择路径式访问。HTTP 需显式确认风险。填入区域、存储桶、对象路径和两项密钥后保存配置，再测试连接。密钥保存在系统凭据库，删除凭据会同时禁用同步。
+
+启用同步后，首次打开面板会合并任务和分组，本地变更在最后一次操作 4 秒后同步，面板重新获得焦点及保持前台期间每 60 秒检查远端 ETag。也可点击「立即同步」。NSH 仅访问指定的任务对象（新数据库默认 `eggdone/todos.json`），使用与 Tauri 相同的 UUID 合并和条件写入规则，不读写便签及附件对象。使用与正式版相同的存储桶和对象路径会双向合并两端的任务与分组。
+
+预览版默认在平台数据目录下的 `com.eggdone.desktop.nsh/eggdone.sqlite3` 保存数据，与正式版本地数据库隔离。可用 `EGGDONE_NSH_DATA_DIR` 指定测试目录。
+
+在 Windows x64 安装下文的开发依赖后，从仓库根目录执行以下命令。
+
+```powershell
+rustup toolchain install 1.100.1 --profile minimal
+pnpm install
+pnpm nsh:dev
+```
+
+首次执行会下载 NSH 0.8.1 和 [huacnlee/cargo](https://huacnlee.github.io/cargo/) 0.103.0-2，校验 SHA-256 后解压到 `node_modules/.eggdone-cargo/`。脚本仅修改子进程环境，关闭分支自动更新，保留系统 Cargo。其他平台需自行将对应版本的 `nsh` 和 `cargo` 加入 PATH。
+
+- `pnpm nsh:check` 检查原生扩展和 TSX，`pnpm nsh:test` 在临时数据库中运行无界面交互测试，`pnpm nsh:build` 构建 QuickJS 应用包。
+- `pnpm cargo:fast test --manifest-path eggdone-core/Cargo.toml` 使用同一 Cargo 分支测试共享核心。将路径换成 `src-tauri/Cargo.toml` 可测试 Tauri 后端。
+- 该分支把中间产物放在用户 Cargo 目录的 `targets/` 下，按依赖版本、特性与编译配置复用，并自动清理过期缓存。它会忽略 `--target-dir` 和 `CARGO_TARGET_DIR`。首次构建原生宿主仍需编译依赖，调试 TSX 时保持 `pnpm nsh:dev` 运行即可热更新。
+
 ## 鸿蒙移动版
 
 EggDone 同时提供**纯血鸿蒙（HarmonyOS NEXT）**移动版本，支持手机和平板，数据可与桌面端通过 S3 / MinIO 同步互通。

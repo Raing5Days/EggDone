@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "eggdone-native",
+      "version": "0.1.0",
+      "path": "ext/eggdone-native",
+      "module": "eggdone-native"
+    }
+  ]
+}
