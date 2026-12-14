@@ -1099,10 +1099,15 @@ fn normalize_todo_note(note: Option<String>) -> Result<Option<String>, String> {
     let Some(note) = note else {
         return Ok(None);
     };
-    let note = note.trim();
-    if note.is_empty() {
+    if note.trim().is_empty() {
         return Ok(None);
     }
+    // Preserve blank lines and indentation in multiline notes.
+    let note = if note.contains(['\n', '\r']) {
+        note.as_str()
+    } else {
+        note.trim()
+    };
     if note.chars().count() > TODO_NOTE_MAX_CHARS {
         return Err(format!("备注不能超过 {TODO_NOTE_MAX_CHARS} 个字符"));
     }
@@ -1432,6 +1437,12 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(with_note.note.as_deref(), Some("detail"));
+
+        let lines = "\n  [Doc](https://example.org)\n\n  Next\n";
+        update_todo_note_in_connection(&mut connection, created.id, Some(lines.into()), None)
+            .unwrap();
+        let saved = find_todo(&connection, created.id).unwrap().unwrap();
+        assert_eq!(saved.note.as_deref(), Some(lines));
 
         let cleared = only_updated(
             update_todo_note_in_connection(

@@ -35,6 +35,7 @@ export function Groups(props: {
   const moving = props.taskId !== undefined;
   const open = menuState();
   const expanded = signal<string | null>(null);
+  const managed = () => props.groups().find(g => g.uuid === expanded());
   const current = () => props.groups().find(g => g.uuid === props.selected());
   function choose(uuid: string | null) {
     if (props.onSelect(uuid)) open.set(false);
@@ -51,13 +52,20 @@ export function Groups(props: {
     deleting.set(null);
   }
 
+  function manage(uuid: string | null) {
+    reset();
+    expanded.set(uuid === expanded() ? null : uuid);
+  }
+
   function save() {
     const uuid = rename();
     const value = name().trim();
     if (value && props.dispatch(uuid ? { op: "rename_group", uuid, name: value } : { op: "create_group", name: value })) reset();
   }
 
-  function reorder(uuid: string, direction: number) {
+  function reorder(direction: number) {
+    const uuid = expanded();
+    if (!uuid) return;
     const uuids = props.groups().map(g => g.uuid);
     const index = uuids.indexOf(uuid);
     const target = index + direction;
@@ -67,9 +75,11 @@ export function Groups(props: {
     props.dispatch({ op: "reorder_groups", uuids });
   }
 
-  function action(id: string, label: string, press: () => void, danger = false) {
+  function action(id: string | (() => string), label: string, press: () => void, danger = false, disabled = () => false) {
     return (
-      <View role="button" testID={id} onPress={press} style={button} hoverStyle={hover}>
+      <View role="button" testID={typeof id === "string" ? id : id()}
+        accessibilityState={{ disabled: disabled() }} onPress={() => { if (!disabled()) press(); }}
+        style={{ ...button, opacity: disabled() ? 0.4 : 1 }} hoverStyle={disabled() ? undefined : hover}>
         <Text style={{ fontSize: 12 * fontScale(), color: danger ? "#A55641" : ink }}>{label}</Text>
       </View>
     );
@@ -98,7 +108,7 @@ export function Groups(props: {
   }
 
   return (
-    <Popover open={open()} onOpenChange={e => { reset(); expanded.set(null); open.set(e.open); }}
+    <Popover open={open()} onOpenChange={e => { manage(null); open.set(e.open); }}
       align={moving ? "end" : "start"} offset={5} margin={10}
       popupStyle={{ width: moving ? 196 : 316, padding: 8, gap: 4, borderRadius: 14, borderWidth: 1,
         borderColor: "#E9DCC3", backgroundColor: "#FFFCF2DE", backdropFilter: "blur(14px)",
@@ -115,54 +125,67 @@ export function Groups(props: {
         </View>
       }>
       {moving && <Text style={{ padding: 5, color: "#796F60", fontSize: 12 * fontScale() }}>移动到分组</Text>}
-      {!moving && option("group-select-all", "全部分组", "all")}
-      {option("group-select-ungrouped", "未分组", null)}
-      {palette() !== null && (
-        <View style={{ ...row, justifyContent: "space-between" }}>
-          {swatch("yellow", "黄色")}{swatch("green", "绿色")}{swatch("blue", "蓝色")}
-          {swatch("peach", "桃色")}{swatch("lavender", "紫色")}{swatch("gray", "灰色")}
-          {action("group-color-cancel", "取消", () => palette.set(null))}
-        </View>
-      )}
-      {deleting() !== null && (
-        <View style={{ padding: 8, borderRadius: 10, backgroundColor: "#FFEAE2" }}>
-          <Text style={{ color: ink, numberOfLines: 2, fontSize: 13 * fontScale() }}>{`删除「${props.groups().find(g => g.uuid === deleting())?.name ?? ""}」？`}</Text>
-          <View style={row}>
-            <Text style={{ flex: 1, color: ink, fontSize: 12 * fontScale() }}>任务将移至未分组</Text>
-            {action("group-cancel-delete", "取消", () => deleting.set(null))}
-            {action("group-confirm-delete", "确认删除", () => {
-              const uuid = deleting();
-              if (uuid && props.dispatch({ op: "delete_group", uuid })) deleting.set(null);
-            }, true)}
+      {/* Keep the two header rows fixed. A toolbar inside the last list item is clipped. */}
+      {!moving && managed() ? (
+        <View testID="group-management" style={{ gap: 4 }}>
+          <View style={{ ...row, height: 32, paddingLeft: 7, borderRadius: 8, backgroundColor: deleting() ? "#FFEAE2" : "#FFF2CF" }}>
+            <Text style={{ flex: 1, fontSize: 13 * fontScale(), fontWeight: 600, color: ink, numberOfLines: 1 }}>
+              {`${deleting() ? "删除" : "管理"} · ${managed()?.name}`}
+            </Text>
+            {action("group-done", "完成", () => manage(null))}
           </View>
+          {palette() ? (
+            <View style={{ ...row, justifyContent: "space-between" }}>
+              {swatch("yellow", "黄色")}{swatch("green", "绿色")}{swatch("blue", "蓝色")}
+              {swatch("peach", "桃色")}{swatch("lavender", "紫色")}{swatch("gray", "灰色")}
+              {action("group-color-cancel", "取消", () => palette.set(null))}
+            </View>
+          ) : deleting() ? (
+            <View style={row}>
+              <Text style={{ flex: 1, color: ink, fontSize: 12 * fontScale() }}>任务将移至未分组</Text>
+              {action("group-cancel-delete", "取消", () => deleting.set(null))}
+              {action("group-confirm-delete", "确认删除", () => {
+                const uuid = deleting();
+                if (uuid && props.dispatch({ op: "delete_group", uuid })) manage(null);
+              }, true)}
+            </View>
+          ) : (
+            <View style={{ ...row, justifyContent: "space-between" }}>
+              {action(() => `group-rename-${managed()?.id}`, "改名", () => { reset(); rename.set(expanded()); name.set(managed()?.name ?? ""); })}
+              {action(() => `group-color-${managed()?.id}`, "颜色", () => { reset(); palette.set(expanded()); })}
+              {action(() => `group-up-${managed()?.id}`, "上移", () => reorder(-1), false, () => expanded() === props.groups()[0]?.uuid)}
+              {action(() => `group-down-${managed()?.id}`, "下移", () => reorder(1), false, () => expanded() === props.groups().at(-1)?.uuid)}
+              {action(() => `group-delete-${managed()?.id}`, "删除", () => { reset(); deleting.set(expanded()); }, true)}
+            </View>
+          )}
+        </View>
+      ) : (
+        <View style={{ gap: 4 }}>
+          {!moving && option("group-select-all", "全部分组", "all")}
+          {option("group-select-ungrouped", "未分组", null)}
         </View>
       )}
       {props.groups().length > 0 && (
-        <List each={props.groups()} keyExtractor={g => g.uuid} estimatedItemSize={36}
-          style={{ height: Math.min(props.groups().length * 36 + (expanded() ? 36 : 0), moving ? 144 : 108) }}>
+        <List testID="group-list" each={props.groups()} keyExtractor={g => g.uuid} estimatedItemSize={36}
+          style={{ height: Math.min(props.groups().length * 36, moving ? 144 : 108) }}>
           {item => (
             <View style={{ borderRadius: 10, paddingVertical: 2, backgroundColor: props.selected() === item().uuid ? "#FFF0C2" : "transparent" }}>
               <View style={row}>
                 <View testID={`group-select-${item().id}`} role="button" onPress={() => choose(item().uuid)}
-                  style={{ ...button, ...row, flex: 1, justifyContent: "flex-start", gap: 8 }} hoverStyle={hover}>
-                  <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: groupColor(item().color) }} />
+                  style={{ ...button, ...row, flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 8 }} hoverStyle={hover}>
+                  <View testID={`group-dot-${item().name}`} style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: groupColor(item().color) }} />
                   <Text style={{ flex: 1, numberOfLines: 1, color: ink, fontSize: 14 * fontScale(), fontWeight: 600 }}>{item().name}</Text>
                   <Text style={{ color: ink, fontSize: 12 * fontScale() }}>{props.selected() === item().uuid ? "✓" : ""}</Text>
                 </View>
-                {!moving && action(`group-more-${item().id}`, "•••", () => {
-                  reset();
-                  expanded.set(expanded() === item().uuid ? null : item().uuid);
-                })}
+                {!moving && (
+                  <View testID={`group-more-${item().id}`} role="button" accessibilityLabel={`管理分组 ${item().name}`}
+                    accessibilityState={{ expanded: expanded() === item().uuid }} onPress={() => manage(item().uuid)}
+                    style={{ ...button, width: 40, flexShrink: 0, alignItems: "center", backgroundColor: expanded() === item().uuid ? colors.yellow : "transparent" }}
+                    hoverStyle={expanded() === item().uuid ? undefined : hover}>
+                    <Text style={{ fontSize: 14, color: ink, numberOfLines: 1 }}>•••</Text>
+                  </View>
+                )}
               </View>
-              {!moving && expanded() === item().uuid && (
-                <View style={{ ...row, justifyContent: "space-between" }}>
-                  {action(`group-rename-${item().id}`, "改名", () => { reset(); rename.set(item().uuid); name.set(item().name); })}
-                  {action(`group-color-${item().id}`, "颜色", () => { reset(); palette.set(item().uuid); })}
-                  {action(`group-up-${item().id}`, "上移", () => reorder(item().uuid, -1))}
-                  {action(`group-down-${item().id}`, "下移", () => reorder(item().uuid, 1))}
-                  {action(`group-delete-${item().id}`, "删除", () => { reset(); deleting.set(item().uuid); }, true)}
-                </View>
-              )}
             </View>
           )}
         </List>

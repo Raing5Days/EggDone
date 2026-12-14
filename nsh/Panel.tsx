@@ -1,3 +1,4 @@
+import { TaskNote } from "./TaskNote";
 import { cleanup, keymap, createAnimatedValue, computed, effect, Image, List, signal, Text, untracked, View, type InputRef } from "nsh";
 import { DuePicker, dueLabel, isOverdue } from "./DuePicker";
 import pin from "./pin.svg";
@@ -70,6 +71,10 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   const selection = signal<number[] | null>(null);
   const cursor = signal<number | null>(null);
   const note = signal("");
+  const noteLength = computed(() => {
+    const raw = note(), trimmed = raw.trim();
+    return Array.from(trimmed && /[\r\n]/.test(raw) ? raw : trimmed).length;
+  });
   const important = signal(false);
   const future = signal(false);
   const narrow = signal(false);
@@ -156,7 +161,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   let input: InputRef | undefined;
 
   effect(() => {
-    if (!props.addRequest?.()) return;
+    if (!props.addRequest?.() || untracked(protectDraft)) return;
     page.set("tasks");
     editing.set(null);
     selection.set(null);
@@ -237,8 +242,15 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     }
   }
 
+  function protectDraft() {
+    if (editing() == null || !original) return false;
+    if (editTitle() === original.title && note() === (original.note ?? "") && important() === !!original.priority) return false;
+    error.set("请先保存或取消当前编辑");
+    return true;
+  }
   function edit(t: Todo) {
     if (selection()) return toggle(t);
+    if (editing() === t.id || protectDraft()) return;
     original = t;
     editTitle.set(t.title);
     note.set(t.note ?? "");
@@ -316,7 +328,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                   onChange={e => editTitle.set(e.value)} onSubmit={save} />
               )}
               {editing() !== null && (
-                <View testID="edit-cancel" role="button" style={action} onPress={() => editing.set(null)}>
+                <View testID="edit-cancel" role="button" style={action} onPress={() => { editing.set(null); error.set(""); }}>
                   <Text style={{ fontSize: 13 * fontScale(), color: muted }}>取消</Text>
                 </View>
               )}
@@ -333,10 +345,17 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
               </View>
             )}
             {editing() !== null && (
-              <View style={{ ...row, gap: 4 }}>
-                <Input testID="edit-note" style={{ ...field, paddingHorizontal: 8, backgroundColor: "#FFFFFF", borderRadius: 8, fontSize: 13 * fontScale() }} placeholder="添加备注" value={note()} onChange={e => note.set(e.value)} onSubmit={save} />
-                <View testID="edit-important" style={{ ...action, backgroundColor: important() ? yolk : "#FFF2CF" }} onPress={() => important.set(!important())}><Text style={{ color: ink, fontSize: 12 * fontScale() }}>{important() ? "已标重要" : "重要"}</Text></View>
-                {!!original?.repeat_series_uuid && <View role="button" style={{ ...action, backgroundColor: "#FFF2CF" }} onPress={() => future.set(!future())}><Text style={{ color: ink, fontSize: 12 * fontScale() }}>{future() ? "本次及以后" : "仅本次"}</Text></View>}
+              <View style={{ borderRadius: 12, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: line, paddingHorizontal: 10, paddingVertical: 6, gap: 4 }}
+                focusWithinStyle={{ borderColor: "#E2A316" }}>
+                <Input testID="edit-note" accessibilityLabel="任务备注" multiline submitBehavior="newline"
+                  style={{ height: 84, color: ink, placeholderColor: "#968B79", fontSize: 14 * fontScale(), lineHeight: 20 * fontScale(), textAlignVertical: "top" }}
+                  placeholder="添加备注，支持网址和 [文字](链接)" value={note()} onChange={e => note.set(e.value)} />
+                <View style={{ ...row, gap: 4, borderTopWidth: 1, borderColor: line, paddingTop: 4 }}>
+                  <Text style={{ flex: 1, fontSize: 11, color: muted }}>Enter 换行</Text>
+                  <Text style={{ fontSize: 11, color: noteLength() > 1000 ? "#AD392B" : muted }}>{`${noteLength()}/1000`}</Text>
+                  <View testID="edit-important" style={{ ...action, backgroundColor: important() ? yolk : "#FFF2CF" }} onPress={() => important.set(!important())}><Text style={{ color: ink, fontSize: 12 * fontScale() }}>{important() ? "已标重要" : "重要"}</Text></View>
+                  {!!original?.repeat_series_uuid && <View role="button" style={{ ...action, backgroundColor: "#FFF2CF" }} onPress={() => future.set(!future())}><Text style={{ color: ink, fontSize: 12 * fontScale() }}>{future() ? "本次及以后" : "仅本次"}</Text></View>}
+                </View>
               </View>
             )}
             {searching() && (
@@ -358,7 +377,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
               ) : <View style={row}>{tab("all", "全部")}{tab("active", "待办")}{tab("today", "今天")}{tab("done", "已完成")}</View>}
               <View style={{ flex: 1 }} />
               <Text testID="result-count" style={{ fontSize: 12 * fontScale(), color: muted }}>{selection() ? `已选 ${selection()?.length}` : `${visible().length} 项`}</Text>
-              <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />
+              <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { if (ids && protectDraft()) return; selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />
             </View>
             {visible().length === 0 ? (
               <View testID="todo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
@@ -370,37 +389,39 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
               <List ref={node => { scroll = index => node.scrollToIndex({ index, viewPosition: 0.5 }); }} testID="todo-list" each={visible()} keyExtractor={t => String(t.id)} estimatedItemSize={54}
                 style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
                 {item => (
-                  <View onLayout={e => { heights.set(item().id, e.bounds.size.height); }} testID={`todo-${item().id}`} style={{ ...row, minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
+                  <View onLayout={e => { heights.set(item().id, e.bounds.size.height); }} testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
                     borderWidth: 1, borderColor: cursor() === item().id || dragging() === item().id ? "#DF9713" : item().pinned ? "#F2D587" : line, borderRadius: 12, backgroundColor: selection() ? checked(item()) ? "#FFF0BF" : "#FFFFFF" : item().pinned ? "#FFF6D9" : "#FFFFFF" }}>
-                    <View testID={`toggle-${item().id}`} role="checkbox" accessibilityLabel={item().title} accessibilityState={{ checked: checked(item()) }}
-                      style={{ ...action, width: 32 }} hoverStyle={{ backgroundColor: "#FFF0C2" }}
-                      onPress={() => toggle(item())}>
-                      <View style={{ ...center, width: 18, height: 18, borderRadius: 6, borderWidth: 1.5,
-                        borderColor: checked(item()) ? yolk : "#BEB29E", backgroundColor: checked(item()) ? yolk : "#FFFFFF" }}>
-                        {checked(item()) && <Text style={{ fontSize: 12 * fontScale(), fontWeight: 800, color: ink }}>✓</Text>}
-                      </View>
-                    </View>
-                    <View testID={`edit-${item().id}`} role="button" accessibilityLabel={`编辑 ${item().title}`}
-                      style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 7, cursor: "pointer", borderRadius: 6 }}
-                      hoverStyle={{ backgroundColor: "#FFF4D6" }} pan={selection() ? undefined : { y: drag }} panActivation={{ activeOffsetY: 9 }} onPanStart={() => dragging.set(item().id)}
-                      onPanEnd={e => drop(item(), e.cancelled || selection() ? 0 : e.translation.y)} onPress={() => edit(item())}>
-                      <Text style={{ fontSize: 14 * fontScale(), numberOfLines: 2, color: item().completed ? "#90887B" : ink,
-                        textDecorationLine: item().completed ? "line-through" : "none" }}>{`${item().priority ? "! " : ""}${item().title}`}</Text>
-                      {!!item().note && <Text style={{ color: muted, fontSize: 11, numberOfLines: 1 }}>{item().note}</Text>}
-                      {!!label(item()) && <Text testID={`due-label-${item().id}`} style={{ fontSize: 11 * fontScale(), color: isOverdue(item()) ? "#AD392B" : muted, numberOfLines: 2 }}>{label(item())}</Text>}
-                    </View>
-                    {selection() ? <Text style={{ color: muted, fontSize: 12 }}>{item().completed ? "已完成" : "待办"}</Text> : (
                     <View style={row}>
-                    <Groups compact={() => narrow() || fontScale() > 1.15} groups={groups} selected={() => item().group_uuid} taskId={item().id}
-                      dispatch={dispatchGroup} onSelect={uuid => dispatch({ op: "move", id: item().id, group_uuid: uuid })} />
-                    <DuePicker todo={item} save={(due_at, options) => dispatch({ op: "schedule", id: item().id, due_at, ...options })} />
-                    <View testID={`pin-${item().id}`} role="button" accessibilityLabel={item().pinned ? "取消置顶" : "置顶"}
-                      accessibilityState={{ pressed: item().pinned }} style={{ ...taskIcon, backgroundColor: item().pinned ? "#FFE395" : "transparent" }}
-                      hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => dispatch({ op: "pin", id: item().id, pinned: !item().pinned })}>
-                      <Image src={pin} style={{ width: 17, height: 17, tintColor: item().pinned ? "#805100" : muted }} />
+                      <View testID={`toggle-${item().id}`} role="checkbox" accessibilityLabel={item().title} accessibilityState={{ checked: checked(item()) }}
+                        style={{ ...action, width: 32 }} hoverStyle={{ backgroundColor: "#FFF0C2" }}
+                        onPress={() => toggle(item())}>
+                        <View style={{ ...center, width: 18, height: 18, borderRadius: 6, borderWidth: 1.5,
+                          borderColor: checked(item()) ? yolk : "#BEB29E", backgroundColor: checked(item()) ? yolk : "#FFFFFF" }}>
+                          {checked(item()) && <Text style={{ fontSize: 12 * fontScale(), fontWeight: 800, color: ink }}>✓</Text>}
+                        </View>
+                      </View>
+                      <View testID={`edit-${item().id}`} role="button" accessibilityLabel={`编辑 ${item().title}`}
+                        style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 7, cursor: "pointer", borderRadius: 6 }}
+                        hoverStyle={{ backgroundColor: "#FFF4D6" }} pan={selection() ? undefined : { y: drag }} panActivation={{ activeOffsetY: 9 }} onPanStart={() => dragging.set(item().id)}
+                        onPanEnd={e => drop(item(), e.cancelled || selection() ? 0 : e.translation.y)} onPress={() => edit(item())}>
+                        <Text style={{ fontSize: 14 * fontScale(), numberOfLines: 2, color: item().completed ? "#90887B" : ink,
+                          textDecorationLine: item().completed ? "line-through" : "none" }}>{`${item().priority ? "! " : ""}${item().title}`}</Text>
+                        {!!label(item()) && <Text testID={`due-label-${item().id}`} style={{ fontSize: 11 * fontScale(), color: isOverdue(item()) ? "#AD392B" : muted, numberOfLines: 2 }}>{label(item())}</Text>}
+                      </View>
+                      {selection() ? <Text style={{ color: muted, fontSize: 12 }}>{item().completed ? "已完成" : "待办"}</Text> : (
+                      <View style={row}>
+                      <Groups compact={() => narrow() || fontScale() > 1.15} groups={groups} selected={() => item().group_uuid} taskId={item().id}
+                        dispatch={dispatchGroup} onSelect={uuid => dispatch({ op: "move", id: item().id, group_uuid: uuid })} />
+                      <DuePicker todo={item} save={(due_at, options) => dispatch({ op: "schedule", id: item().id, due_at, ...options })} />
+                      <View testID={`pin-${item().id}`} role="button" accessibilityLabel={item().pinned ? "取消置顶" : "置顶"}
+                        accessibilityState={{ pressed: item().pinned }} style={{ ...taskIcon, backgroundColor: item().pinned ? "#FFE395" : "transparent" }}
+                        hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => dispatch({ op: "pin", id: item().id, pinned: !item().pinned })}>
+                        <Image src={pin} style={{ width: 17, height: 17, tintColor: item().pinned ? "#805100" : muted }} />
+                      </View>
+                      <DeleteTask todo={item} remove={remove} />
+                      </View>)}
                     </View>
-                    <DeleteTask todo={item} remove={remove} />
-                    </View>)}
+                    {!!item().note && <TaskNote id={item().id} source={item().note ?? ""} selecting={!!selection()} edit={() => edit(item())} />}
                   </View>
                 )}
               </List>

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { noteParts } from "./noteLinks";
 
 test("start hidden, reopen, hide on close and reopen again", async () => {
   const bounds = { origin: { x: 42, y: 64 }, size: { width: 448, height: 528 } };
@@ -236,4 +237,125 @@ test("local exchange exports, previews and confirms JSON", async () => {
   await app.waitFor("已合并任务和分组");
   await app.press("data-import");
   await app.waitFor("预览完成，任务和分组均无变更");
+});
+
+test("note links handle punctuation, parentheses and unsafe destinations", () => {
+  const source = "见[说明](https://example.org/a_(b))，另见（http://example.org/文档?q=1&b=2#top）。";
+  const parts = noteParts(source);
+  expect(parts.map(p => p.text).join("")).toBe("见说明，另见（http://example.org/文档?q=1&b=2#top）。");
+  expect(parts.filter(p => p.href).map(p => p.href).join(" ")).toBe(
+    "https://example.org/a_(b) http://example.org/%E6%96%87%E6%A1%A3?q=1&b=2#top");
+  expect(noteParts("(https://example.org/a(b)).")[1].href).toBe("https://example.org/a(b)");
+  const adjacent = noteParts("https://a.org/p,https://b.org/q;https://c.org/r[读](https://d.org)（说明）");
+  expect(adjacent.map(p => p.href || p.text).join("|")).toBe("https://a.org/p|,|https://b.org/q|;|https://c.org/r|https://d.org/|（说明）");
+  expect(noteParts("详见https://a.org/?next=https://b.org（说明）")[1].href).toBe("https://a.org/?next=https://b.org");
+  expect(noteParts("[文档](https://a.org/p（2）)")[0].href).toBe("https://a.org/p%EF%BC%882%EF%BC%89");
+  expect(noteParts("[https://a.org](https://b.org)")[0].text).toBe("https://a.org → b.org");
+  for (const raw of ["[坏](https://a.org/p q)", "[坏](https://a.org", "[坏](https://a.org/\tq)",
+    "abchttps://a.org", "custom:https://a.org", "https://a\u200b.org"]) {
+    expect(noteParts(raw).some(p => p.href)).toBe(false);
+  }
+  for (const bad of ["javascript:alert(1)", "file:///C:/a", "data:text/plain,test", "https://", "https://a@b.com", "https://a\\b", "https://a:99999"]) {
+    const raw = `[不打开](${bad})`;
+    expect(noteParts(raw).some(p => p.href)).toBe(false);
+    expect(noteParts(raw)[0].text).toBe(raw);
+  }
+});
+
+test("multiline note keeps raw text and opens only the pressed web link", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  await app.type("todo-input", "检查备注链接");
+  await app.press("todo-add");
+  await app.press("label:编辑 检查备注链接");
+  const first = "[阅读说明](https://example.org/doc_(1))";
+  const second = "另见 http://example.org/page，完成。";
+  await app.type("edit-note", first);
+  await app.keyboard.press("enter");
+  await app.type("edit-note", second);
+  const raw = `${first}\n${second}`;
+  expect(app.value("edit-note")).toBe(raw);
+  await app.press("edit-save");
+  await app.waitFor("阅读说明");
+  expect(app.openedUrls().length).toBe(0);
+  await app.press("阅读说明");
+  expect(app.openedUrls()[0]).toBe("https://example.org/doc_(1)");
+  await app.failOpenUrls("http://example.org/*");
+  await app.press("text:http://example.org/page");
+  expect(app.openedUrls()[1]).toBe("http://example.org/page");
+  await app.waitFor("无法打开链接，请检查默认浏览器");
+  await app.waitFor("todo-input");
+  await app.press("label:编辑 检查备注链接");
+  expect(app.value("edit-note")).toBe(raw);
+  await app.clear("edit-note");
+  await app.type("edit-note", "长".repeat(1001));
+  await app.press("edit-save");
+  await app.waitFor("todo-error");
+  await app.press("label:编辑 检查备注链接");
+  expect(app.value("edit-note")?.length).toBe(1001);
+  await app.press("edit-cancel");
+  await app.type("todo-input", "保留草稿");
+  await app.press("todo-add");
+  await app.press("label:编辑 检查备注链接");
+  expect(app.value("edit-note")).toBe(raw);
+  await app.clear("edit-note");
+  await app.press("label:编辑 保留草稿");
+  await app.waitFor("请先保存或取消当前编辑");
+  await app.press("edit-save");
+  const reopened = await open("./PanelEntry.tsx", { platform: "windows" });
+  await reopened.press("label:编辑 检查备注链接");
+  expect(reopened.value("edit-note")).toBe("");
+});
+
+test("group controls stay outside the scrolled list at large font size", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 360, height: 420, storage: { fontScale: "1.3" } });
+  await app.press("groups-open");
+  const names = ["模型Loop 调优", "HUST", "OBF"];
+  for (const name of ["滚动测试", ...names]) {
+    await app.type("group-input", name);
+    await app.press("group-create");
+  }
+  await app.scroll("group-list", 900);
+  for (const name of names) {
+    const more = `label:管理分组 ${name}`;
+    const hit = app.layout(more)!, bounds = app.layout("group-list")!;
+    expect(hit.hidden || hit.clipped).toBe(false);
+    expect(hit.y >= bounds.y && hit.y + hit.height <= bounds.y + bounds.height).toBe(true);
+    expect(hit.x >= bounds.x && hit.x + hit.width <= bounds.x + bounds.width).toBe(true);
+    await app.press(more, { position: { x: 2, y: 2 } });
+    await app.waitFor(`管理 · ${name}`);
+    await app.press(more, { position: { x: 37, y: 29 } });
+    await app.waitFor("group-select-all");
+    await app.press(more);
+    await app.waitFor(`管理 · ${name}`);
+    const toolbar = app.layout("group-management")!;
+    const list = app.layout("group-list")!;
+    // A clipped child can still respond to a test-ID press.
+    expect(toolbar.height > 0 && toolbar.y >= 0 && toolbar.y + toolbar.height <= list.y).toBe(true);
+    expect(toolbar.clipped || toolbar.hidden).toBe(false);
+    for (const label of ["改名", "颜色", "上移", "下移", "删除"]) {
+      const control = app.layout(`id:group-management >> text:${label}`)!;
+      expect(control.clipped || control.hidden).toBe(false);
+      expect(control.x >= toolbar.x && control.x + control.width <= toolbar.x + toolbar.width).toBe(true);
+    }
+    expect(app.layout(more)!.width).toBe(40);
+    await app.press("id:group-management >> text:改名");
+    expect(app.value("group-input")).toBe(name);
+    await app.press("group-cancel");
+  }
+  await app.press("id:group-management >> text:颜色");
+  await app.press("group-color-blue");
+  expect(app.viewStyle("group-dot-OBF")!.backgroundColor).toBe("#72aee7ff");
+  const last = () => app.layout("label:管理分组 OBF")!.y > app.layout("label:管理分组 HUST")!.y;
+  expect(last()).toBe(true);
+  await app.press("id:group-management >> text:上移");
+  await app.waitFor("管理 · OBF");
+  expect(last()).toBe(false);
+  await app.press("id:group-management >> text:下移");
+  expect(last()).toBe(true);
+  await app.press("id:group-management >> text:删除");
+  await app.waitFor("删除 · OBF");
+  await app.press("group-cancel-delete");
+  await app.press("group-done");
+  await app.waitFor("group-select-all");
+  expect(app.texts()).toContain("OBF");
 });

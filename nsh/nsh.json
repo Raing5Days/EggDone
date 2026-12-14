@@ -1,10 +1,10 @@
 {
   "name": "EggDone",
   "id": "com.eggdone.desktop.nsh",
-  "version": "1.0.7",
-  "build": 1,
+  "version": "1.0.8",
+  "build": 2,
   "singleInstance": true,
-  "capabilities": { "application": true, "windows": true, "statusBar": true, "picker": true },
+  "capabilities": { "application": true, "windows": true, "statusBar": true, "picker": true, "openUrl": { "schemes": ["http", "https"] } },
   "dependencies": {
     "eggdone-native": { "path": "ext/eggdone-native" }
   }

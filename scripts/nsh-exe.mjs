@@ -49,7 +49,13 @@ include!(r#"${resolve('scripts/nsh-exe.rs')}"#);
 const target = 'x86_64-pc-windows-msvc';
 process.env.RUSTFLAGS = `${process.env.RUSTFLAGS ?? ''} -Ctarget-feature=+crt-static`.trim();
 run('cargo', 'rustc', '--manifest-path', join(app, 'Cargo.toml'), '--example', 'eggdone',
-  '--no-default-features', '--features', 'js,svg,net', '--target', target, '--release', '--', '-C', `link-arg=${resource}`);
-mkdirSync('package/nsh', { recursive: true });
-copyFileSync(join(rust, 'target', target, 'release/examples/eggdone.exe'), 'package/nsh/EggDone.exe');
-console.log('Built package/nsh/EggDone.exe');
+  '--no-default-features', '--features', 'js,svg,net', '--target', target, '--target-dir', join(rust, 'target'), '--release', '--', '-C', `link-arg=${resource}`);
+const destination = process.env.EGGDONE_NSH_OUT_DIR || 'package/nsh';
+mkdirSync(destination, { recursive: true });
+const exe = join(destination, 'EggDone.exe');
+const binary = readFileSync(join(rust, 'target', target, 'release/examples/eggdone.exe'));
+for (const asset of ['bundle.nshc', 'capabilities.json']) {
+  if (!binary.includes(readFileSync(join(out, asset)))) throw new Error(`Missing current ${asset} in Windows executable`);
+}
+writeFileSync(exe, binary);
+console.log(`Built ${exe}`);
