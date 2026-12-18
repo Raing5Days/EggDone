@@ -74,13 +74,13 @@ export function DataSettings(props: { scale?: () => number } = {}) {
   return (
     <View style={{ padding: 12, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: "#EDE5D6", backgroundColor: "#FFFFFF" }}>
       <Text style={{ color: ink, fontSize: size(16), fontWeight: 800 }}>数据与备份</Text>
-      <Text style={{ color: muted, fontSize: size(12) }}>JSON 仅包含任务和分组。SQLite 快照保存整个本地数据库。文件未加密，默认保存到下载目录，若不可用则使用文档目录。</Text>
+      <Text style={{ color: muted, fontSize: size(12) }}>JSON 仅包含任务和分组，不含笔记。SQLite 快照保存整个本地数据库（含笔记）。文件未加密，默认保存到下载目录，若不可用则使用文档目录。</Text>
       {preview() ? (
         <View style={{ gap: 6 }}>
           <Text style={{ color: ink, fontSize: size(13) }}>导入预览 · {preview()?.name}</Text>
           <Text style={{ color: ink, fontSize: size(12) }}>{summary("任务", preview()?.todos)}</Text>
           <Text style={{ color: ink, fontSize: size(12) }}>{summary("分组", preview()?.groups)}</Text>
-          <Text style={{ color: danger, fontSize: size(12) }}>按 UUID 合并，优先保留较新的记录。删除标记也会生效。便签和附件将跳过。</Text>
+          <Text style={{ color: danger, fontSize: size(12) }}>按 UUID 合并，优先保留较新的记录。删除标记也会生效。便签、笔记和附件将跳过。</Text>
           <View style={row}>
             {action("cancel", "取消", () => preview.set(null))}
             {action("confirm", "确认合并", () => run("confirm"))}

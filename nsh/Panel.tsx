@@ -5,16 +5,27 @@ import pin from "./pin.svg";
 import { DeleteTask, openMenus, taskIcon } from "./TaskMenu";
 import { Input } from "nsh/base";
 import { Todos } from "eggdone-native";
-import type { Todo, TodoGroup } from "../src/lib/types";
+import type { Memo, Todo, TodoGroup } from "../src/lib/types";
 import { Groups, type GroupCommand } from "./Groups";
+import { Memos } from "./Memos";
+import { memoPreview } from "./MemoContent";
 import { Settings, fontScale, initialFilter, preferencesReady, rememberFilter } from "./Settings";
-import { allTodos as todos, allGroups as groups, clock, locateRequest, runtimeError, refreshTasks } from "./runtime";
+import { allTodos as todos, allGroups as groups, allMemos as memos, clock, locateRequest, runtimeError, refreshTasks } from "./runtime";
 import { trayTodoId } from "./WindowSettings";
 import { Batch } from "./Batch";
 import { quickPreview } from "./QuickAdd";
 import { watchFocus, changed } from "./sync";
 
-type Filter = "all" | "active" | "done" | "today";
+type Filter = "all" | "active" | "done" | "today" | "notes";
+type MemoCommand =
+  | { op: "memos" }
+  | { op: "memo_add"; title: string; content: string; group_uuid: string | null }
+  | { op: "memo_update"; id: number; title: string; content: string }
+  | { op: "memo_delete"; id: number }
+  | { op: "memo_restore"; id: number }
+  | { op: "memo_move"; id: number; group_uuid: string | null }
+  | { op: "memo_pin"; id: number; pinned: boolean };
+
 export type Command =
   | { op: "archive_completed" | "clear_completed" }
   | { op: "reorder"; ids: number[] }
@@ -64,7 +75,9 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   const groupFor = (uuid: string | null) => uuid ? byUuid().get(uuid) : undefined;
   const searching = signal(false);
   const query = signal("");
-  const deleted = signal<Todo | null>(null);
+  const deleted = signal<{ kind: "todo"; todo: Todo; title: string } | { kind: "memo"; memo: Memo; title: string } | null>(null);
+  const memoDraft = signal("");
+  const expandedMemo = signal<number | null>(null);
   const error = runtimeError;
   const preview = quickPreview(draft, groups);
   const literal = signal(false);
@@ -139,9 +152,28 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     groups.set(result);
     const uuid = selected();
     if (uuid && uuid !== "all" && !result.some(g => g.uuid === uuid)) selected.set("all");
-    if (command.op === "delete_group") dispatch({ op: "list" });
+    if (command.op === "delete_group") {
+      dispatch({ op: "list" });
+      memoDispatch({ op: "memos" });
+    }
     if (command.op !== "groups") changed();
     return true;
+  }
+
+  function memoDispatch(command: MemoCommand): Memo[] | null {
+    try {
+      const parsed: unknown = JSON.parse(Todos.dispatch(JSON.stringify(command)));
+      if (Array.isArray(parsed)) {
+        error.set("");
+        memos.set(parsed as Memo[]);
+        return parsed as Memo[];
+      }
+      const message = parsed && typeof parsed === "object" && "error" in parsed ? String((parsed as { error?: unknown }).error ?? "") : "";
+      error.set(message || "操作失败，请重试");
+    } catch {
+      error.set("无法读取数据，请重试");
+    }
+    return null;
   }
 
   const reload = () => refreshTasks();
@@ -152,9 +184,23 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   });
 
   function setFilter(mode: Filter) {
+    const previous = filter();
     filterTouched = true;
     filter.set(mode);
     rememberFilter(mode);
+    if (mode === "notes" && previous !== "notes") selection.set(null);
+    if (mode !== "notes") expandedMemo.set(null);
+  }
+
+  function selectGroup(uuid: string | null) {
+    selected.set(uuid);
+    if (filter() === "notes" && expandedMemo() != null) {
+      const editingMemo = memos().find(m => m.id === expandedMemo());
+      if (editingMemo && uuid !== "all" && (groupFor(editingMemo.group_uuid)?.uuid ?? null) !== uuid) {
+        expandedMemo.set(null);
+      }
+    }
+    return true;
   }
 
   const done = computed(() => todos().filter(t => t.completed).length);
@@ -165,6 +211,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     page.set("tasks");
     editing.set(null);
     selection.set(null);
+    expandedMemo.set(null);
     searching.set(false);
     query.set("");
     setFilter("all");
@@ -178,12 +225,27 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     const keyword = query().trim().toLowerCase();
     const mode = filter();
     const uuid = selected();
+    if (mode === "notes") return [];
     return todos().filter(t => (uuid === "all" || (groupFor(t.group_uuid)?.uuid ?? null) === uuid) &&
       (mode === "today" ? !t.completed && (t.due_at != null ? t.due_at < tomorrow.getTime() : !!t.due_date && t.due_date <= today)
         : mode === "all" || t.completed === (mode === "done")) &&
       `${t.title} ${t.note ?? ""}`.toLowerCase().includes(keyword))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(a.completed) - Number(b.completed));
   });
+
+  const visibleMemos = computed(() => {
+    const keyword = query().trim().toLowerCase();
+    const uuid = selected();
+    return memos().filter(m => {
+      const group = groupFor(m.group_uuid);
+      if (!(uuid === "all" || (group?.uuid ?? null) === uuid)) return false;
+      if (!keyword) return true;
+      return `${m.title} ${memoPreview(m.content)}`.toLowerCase().includes(keyword);
+    }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at - a.created_at || b.id - a.id);
+  });
+
+  const headerCount = computed(() =>
+    `待办 ${todos().length - done()}   ·   已完成 ${done()}${memos().length > 0 ? `   ·   笔记 ${memos().length}` : ""}`);
 
   function highlight(id: number | null) {
     cursor.set(id);
@@ -196,6 +258,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     searching.set(false);
     selected.set("all");
     selection.set(null);
+    expandedMemo.set(null);
     setFilter(mode);
     highlight(id);
   }
@@ -220,10 +283,12 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   }
   effect(() => {
     if (page() !== "tasks" || openMenus() > 0) return;
-    cleanup(keymap.bind({ up: () => navigate(-1), down: () => navigate(1),
-      space: () => { const t = current(); if (t) toggle(t); },
-      enter: () => { const t = current(); if (t) edit(t); },
-    }, { when: "notEditing", overFocused: "pointer" }));
+    if (filter() !== "notes") {
+      cleanup(keymap.bind({ up: () => navigate(-1), down: () => navigate(1),
+        space: () => { const t = current(); if (t) toggle(t); },
+        enter: () => { const t = current(); if (t) edit(t); },
+      }, { when: "notEditing", overFocused: "pointer" }));
+    }
     cleanup(keymap.bind("mod+f", () => searching.set(true)));
   });
 
@@ -268,18 +333,62 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(undoTimer));
 
+  function addMemo() {
+    const title = Array.from(memoDraft().trim()).slice(0, 200).join("");
+    const result = memoDispatch({ op: "memo_add", title, content: "", group_uuid: groupFor(selected())?.uuid ?? null });
+    if (!result) return;
+    memoDraft.set("");
+    query.set("");
+    searching.set(false);
+    literal.set(false);
+    let newest: Memo | null = null;
+    for (const item of result) if (!newest || item.id > newest.id) newest = item;
+    expandedMemo.set(newest ? newest.id : null);
+  }
+
+  function saveMemo(id: number, title: string, content: string) {
+    return memoDispatch({ op: "memo_update", id, title, content }) !== null;
+  }
+
+  function moveMemo(memo: Memo, groupUuid: string | null) {
+    const ok = memoDispatch({ op: "memo_move", id: memo.id, group_uuid: groupUuid }) !== null;
+    if (ok && expandedMemo() === memo.id) {
+      const current = selected();
+      if (current !== "all" && (groupFor(groupUuid)?.uuid ?? null) !== current) expandedMemo.set(null);
+    }
+    return ok;
+  }
+
+  function pinMemo(memo: Memo) {
+    return memoDispatch({ op: "memo_pin", id: memo.id, pinned: !memo.pinned }) !== null;
+  }
+
+  function removeMemo(memo: Memo) {
+    if (memoDispatch({ op: "memo_delete", id: memo.id }) !== null) {
+      clearTimeout(undoTimer);
+      deleted.set({ kind: "memo", memo, title: memo.title.trim() || "未命名笔记" });
+      undoTimer = setTimeout(() => deleted.set(null), 5000);
+      if (expandedMemo() === memo.id) expandedMemo.set(null);
+    }
+  }
+
   function remove(todo: Todo, scope?: string) {
     if (dispatch({ op: "delete", id: todo.id, scope })) {
       clearTimeout(undoTimer);
-      deleted.set(scope === "series" ? null : todo);
+      deleted.set(scope === "series" ? null : { kind: "todo", todo, title: todo.title });
       undoTimer = setTimeout(() => deleted.set(null), 5000);
       if (editing() === todo.id) editing.set(null);
     }
   }
 
   function undo() {
-    const todo = deleted();
-    if (todo && dispatch({ op: "restore", id: todo.id })) deleted.set(null);
+    const pending = deleted();
+    if (!pending) return;
+    if (pending.kind === "todo") {
+      if (dispatch({ op: "restore", id: pending.todo.id })) deleted.set(null);
+    } else if (memoDispatch({ op: "memo_restore", id: pending.memo.id }) !== null) {
+      deleted.set(null);
+    }
   }
 
   function tab(mode: Filter, label: string) {
@@ -301,7 +410,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
               <Egg />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ color: ink, fontSize: 19 * fontScale(), fontWeight: 800 }}>EggDone</Text>
-                <Text testID="todo-count" style={{ color: muted, fontSize: 12 * fontScale() }}>{`待办 ${todos().length - done()}   ·   已完成 ${done()}`}</Text>
+                <Text testID="todo-count" style={{ color: muted, fontSize: 12 * fontScale() }}>{headerCount()}</Text>
               </View>
               <View testID="search-toggle" role="button" onPress={() => { searching.set(!searching()); query.set(""); }}
                 style={{ ...action, ...row, gap: 7, paddingHorizontal: 10, backgroundColor: "#FFF2CF" }} hoverStyle={{ backgroundColor: "#FFE6A0" }}>
@@ -315,9 +424,22 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                 <Text style={{ color: ink, fontSize: 12 * fontScale() }}>设置</Text>
               </View>
             </View>
-            <View style={{ height: 4, borderRadius: 2, backgroundColor: "#F3EAD5" }}>
-              <View style={{ height: 4, borderRadius: 2, backgroundColor: yolk, width: `${100 * done() / Math.max(1, todos().length)}%` }} />
-            </View>
+            {filter() !== "notes" && (
+              <View style={{ height: 4, borderRadius: 2, backgroundColor: "#F3EAD5" }}>
+                <View style={{ height: 4, borderRadius: 2, backgroundColor: yolk, width: `${100 * done() / Math.max(1, todos().length)}%` }} />
+              </View>
+            )}
+            {filter() === "notes" ? (
+              <View style={{ ...row, gap: 5, padding: 5, paddingLeft: 12, borderWidth: 1, borderColor: "#EACB78", borderRadius: 13, backgroundColor: "#FFFFFF" }}
+                focusWithinStyle={{ borderColor: "#E2A316" }}>
+                <Input testID="memo-input" style={{ ...field, fontSize: 14 * fontScale() }} placeholder="新建笔记标题…" value={memoDraft()}
+                  submitBehavior="submit" onSubmit={addMemo} onChange={e => memoDraft.set(e.value)} />
+                <View testID="memo-add" role="button" onPress={addMemo}
+                  style={{ ...action, backgroundColor: yolk, height: 34, paddingHorizontal: 13 }} hoverStyle={{ backgroundColor: "#FFBD23" }}>
+                  <Text style={{ color: ink, fontWeight: 700, fontSize: 13 * fontScale() }}>＋ 新建</Text>
+                </View>
+              </View>
+            ) : (
             <View style={{ ...row, gap: 5, padding: 5, paddingLeft: 12, borderWidth: 1, borderColor: "#EACB78", borderRadius: 13, backgroundColor: "#FFFFFF" }}
               focusWithinStyle={{ borderColor: "#E2A316" }}>
               {editing() === null ? (
@@ -338,13 +460,14 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                 <Text style={{ color: ink, fontWeight: 700, fontSize: 13 * fontScale() }}>{editing() === null ? "＋ 添加" : "保存"}</Text>
               </View>
             </View>
-            {editing() === null && (literal() || preview()) && (
+            )}
+            {filter() !== "notes" && editing() === null && (literal() || preview()) && (
               <View style={{ ...row, paddingLeft: 8, backgroundColor: "#FFF2CF", borderRadius: 8 }}>
                 <Text testID="quick-preview" style={{ flex: 1, fontSize: 12, color: !literal() && preview()?.error ? "#AD392B" : ink, numberOfLines: 3 }}>{literal() ? "按原文添加" : preview()?.label}</Text>
                 <View testID="quick-literal" style={action} onPress={() => literal.set(!literal())}><Text style={{ color: muted, fontSize: 12 }}>{literal() ? "恢复解析" : "用原文"}</Text></View>
               </View>
             )}
-            {editing() !== null && (
+            {filter() !== "notes" && editing() !== null && (
               <View style={{ borderRadius: 12, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: line, paddingHorizontal: 10, paddingVertical: 6, gap: 4 }}
                 focusWithinStyle={{ borderColor: "#E2A316" }}>
                 <Input testID="edit-note" accessibilityLabel="任务备注" multiline submitBehavior="newline"
@@ -360,26 +483,38 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
             )}
             {searching() && (
               <View style={{ ...row, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: line, borderRadius: 10, paddingHorizontal: 10 }}>
-                <Input testID="search-input" autoFocus style={{ ...field, fontSize: 14 * fontScale() }} placeholder="搜索任务标题或备注" value={query()} onChange={e => query.set(e.value)} />
+                <Input testID="search-input" autoFocus style={{ ...field, fontSize: 14 * fontScale() }}
+                  placeholder={filter() === "notes" ? "搜索笔记标题或正文" : "搜索任务标题或备注"} value={query()} onChange={e => query.set(e.value)} />
                 <View role="button" testID="search-clear" style={action} onPress={() => query.set("")}>
                   <Text style={{ fontSize: 12 * fontScale(), color: muted }}>清空</Text>
                 </View>
               </View>
             )}
             <Groups groups={groups} selected={selected} dispatch={dispatchGroup}
-              onSelect={uuid => { selected.set(uuid); return true; }} />
+              onSelect={selectGroup} />
             <View style={{ ...row, gap: 3 }}>
               {selection() ? (
                 <View style={{ ...row, gap: 6 }}>
                   <View testID="batch-cancel-selection" role="button" style={{ ...action, backgroundColor: "#FFE9A8" }} onPress={() => selection.set(null)}><Text style={{ color: ink, fontSize: 13 }}>取消</Text></View>
                   <Text style={{ color: ink, fontSize: 13 }}>批量选择</Text>
                 </View>
-              ) : <View style={row}>{tab("all", "全部")}{tab("active", "待办")}{tab("today", "今天")}{tab("done", "已完成")}</View>}
+              ) : <View style={row}>{tab("all", "全部")}{tab("active", "待办")}{tab("today", "今天")}{tab("done", "已完成")}{tab("notes", "笔记")}</View>}
               <View style={{ flex: 1 }} />
-              <Text testID="result-count" style={{ fontSize: 12 * fontScale(), color: muted }}>{selection() ? `已选 ${selection()?.length}` : `${visible().length} 项`}</Text>
-              <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { if (ids && protectDraft()) return; selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />
+              <Text testID="result-count" style={{ fontSize: 12 * fontScale(), color: muted }}>{selection() ? `已选 ${selection()?.length}` : filter() === "notes" ? `${visibleMemos().length} 篇` : `${visible().length} 项`}</Text>
+              {filter() !== "notes" && <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { if (ids && protectDraft()) return; selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />}
             </View>
-            {visible().length === 0 ? (
+            {filter() === "notes" ? (
+              visibleMemos().length === 0 ? (
+                <View testID="memo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
+                  <Egg />
+                  <Text style={{ color: ink, fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示笔记" : query().trim() ? "没有匹配的笔记" : selected() !== "all" ? "该分组暂无笔记" : "从第一篇笔记开始"}</Text>
+                  <Text style={{ color: muted, fontSize: 12 * fontScale() }}>{query().trim() ? "试试其他关键词或筛选条件" : "在上方新建笔记，支持 Markdown、图片和网页"}</Text>
+                </View>
+              ) : (
+                <Memos memos={visibleMemos} groups={groups} dispatchGroup={dispatchGroup} expanded={expandedMemo}
+                  setExpanded={id => expandedMemo.set(id)} narrow={narrow} save={saveMemo} move={moveMemo} pin={pinMemo} remove={removeMemo} />
+              )
+            ) : visible().length === 0 ? (
               <View testID="todo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
                 <Egg />
                 <Text style={{ color: ink, fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示任务" : query().trim() ? "没有匹配的任务" : filter() === "today" ? "今天和逾期的待办已清空" : filter() === "done" ? "还没有完成的任务" : selected() !== "all" ? "该分组暂无任务" : todos().length ? "待办已清空" : "从第一条待办开始"}</Text>

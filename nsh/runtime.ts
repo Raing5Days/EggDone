@@ -1,19 +1,32 @@
 import { signal, untracked } from "nsh";
 import { Todos } from "eggdone-native";
-import type { Todo, TodoGroup } from "../src/lib/types";
+import type { Memo, Todo, TodoGroup } from "../src/lib/types";
 import { busy, changed, settings, startSync } from "./sync";
 
 export const allTodos = signal<Todo[]>([]);
 export const allGroups = signal<TodoGroup[]>([]);
+export const allMemos = signal<Memo[]>([]);
 export const locateRequest = signal<{ id: number } | null>(null);
 export const clock = signal(Date.now());
 export const runtimeError = signal("");
 
+function sameMemos(previous: Memo[], next: Memo[]) {
+  if (previous.length !== next.length) return false;
+  for (let i = 0; i < previous.length; i++) {
+    const a = previous[i], b = next[i];
+    if (a.id !== b.id || a.uuid !== b.uuid || a.title !== b.title || a.group_uuid !== b.group_uuid ||
+      a.pinned !== b.pinned || a.created_at !== b.created_at || a.updated_at !== b.updated_at ||
+      a.deleted_at !== b.deleted_at || a.content.length !== b.content.length) return false;
+  }
+  return true;
+}
+
 export function refreshTasks(notify = false) {
   const groups = JSON.parse(Todos.dispatch('{"op":"groups"}'));
   const tasks = JSON.parse(Todos.dispatch('{"op":"list"}'));
-  if (!Array.isArray(tasks) || !Array.isArray(groups)) {
-    runtimeError.set(tasks.error || groups.error || "读取任务失败");
+  const memos = JSON.parse(Todos.dispatch('{"op":"memos"}'));
+  if (!Array.isArray(tasks) || !Array.isArray(groups) || !Array.isArray(memos)) {
+    runtimeError.set(tasks.error || groups.error || memos.error || "读取任务失败");
     return;
   }
   runtimeError.set("");
@@ -22,6 +35,7 @@ export function refreshTasks(notify = false) {
     allGroups.set(groups);
     allTodos.set(tasks);
   }
+  if (!sameMemos(allMemos(), memos)) allMemos.set(memos);
   if (notify && different) changed();
 }
 

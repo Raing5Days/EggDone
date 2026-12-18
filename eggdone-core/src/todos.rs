@@ -282,6 +282,16 @@ pub fn delete_group_in_connection(
             params![now, updated_by, uuid],
         )
         .map_err(database_error)?;
+    transaction
+        .execute(
+            "
+            UPDATE memos
+            SET group_uuid = NULL, updated_at = ?1, updated_by = ?2
+            WHERE group_uuid = ?3 AND deleted_at IS NULL
+            ",
+            params![now, updated_by, uuid],
+        )
+        .map_err(database_error)?;
     transaction.commit().map_err(database_error)?;
 
     Ok(deleted_group)
@@ -1037,7 +1047,7 @@ fn map_group(row: &rusqlite::Row<'_>) -> rusqlite::Result<TodoGroup> {
     })
 }
 
-fn normalize_group_uuid(
+pub(crate) fn normalize_group_uuid(
     connection: &Connection,
     group_uuid: Option<String>,
 ) -> Result<Option<String>, String> {
@@ -1062,7 +1072,7 @@ fn normalize_group_uuid(
     Ok(Some(trimmed.to_string()))
 }
 
-fn normalize_existing_group_uuid(connection: &Connection, uuid: &str) -> Result<String, String> {
+pub(crate) fn normalize_existing_group_uuid(connection: &Connection, uuid: &str) -> Result<String, String> {
     let uuid = normalize_group_uuid_format(uuid.trim())?;
     let exists: bool = connection
         .query_row(
@@ -1077,7 +1087,7 @@ fn normalize_existing_group_uuid(connection: &Connection, uuid: &str) -> Result<
     Ok(uuid)
 }
 
-fn normalize_group_uuid_format(uuid: &str) -> Result<String, String> {
+pub(crate) fn normalize_group_uuid_format(uuid: &str) -> Result<String, String> {
     if Uuid::parse_str(uuid).is_err() {
         return Err("分组 UUID 无效".to_string());
     }

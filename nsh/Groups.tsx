@@ -142,7 +142,7 @@ export function Groups(props: {
             </View>
           ) : deleting() ? (
             <View style={row}>
-              <Text style={{ flex: 1, color: ink, fontSize: 12 * fontScale() }}>任务将移至未分组</Text>
+              <Text style={{ flex: 1, color: ink, fontSize: 12 * fontScale() }}>任务和笔记将移至未分组</Text>
               {action("group-cancel-delete", "取消", () => deleting.set(null))}
               {action("group-confirm-delete", "确认删除", () => {
                 const uuid = deleting();

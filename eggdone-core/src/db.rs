@@ -5,7 +5,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const CURRENT_SCHEMA_VERSION: i64 = 15;
+const CURRENT_SCHEMA_VERSION: i64 = 16;
 const DEVICE_ID_KEY: &str = "device_id";
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -61,6 +61,7 @@ pub fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     apply_migration(connection, 13, add_todo_priority)?;
     apply_migration(connection, 14, add_notes)?;
     apply_migration(connection, 15, add_note_attachments)?;
+    apply_migration(connection, 16, add_memos)?;
 
     debug_assert_eq!(schema_version(connection)?, CURRENT_SCHEMA_VERSION);
     Ok(())
@@ -496,6 +497,31 @@ fn add_note_attachments(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     )
 }
 
+fn add_memos(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        "
+        CREATE TABLE memos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uuid TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL DEFAULT '' CHECK(length(title) <= 200),
+            content TEXT NOT NULL DEFAULT '' CHECK(length(content) <= 8000000),
+            group_uuid TEXT,
+            pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            deleted_at INTEGER,
+            updated_by TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_memos_active_order
+            ON memos(deleted_at, pinned DESC, created_at DESC, id DESC);
+        CREATE INDEX idx_memos_updated_at ON memos(updated_at);
+        CREATE INDEX idx_memos_group_uuid
+            ON memos(group_uuid, deleted_at, pinned DESC, created_at DESC, id DESC);
+        ",
+    )
+}
+
 pub fn device_id(connection: &Connection) -> rusqlite::Result<String> {
     connection.query_row(
         "SELECT value FROM app_metadata WHERE key = ?1",
@@ -568,6 +594,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(attachment_count, 0);
+        let memo_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM memos", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(memo_count, 0);
     }
 
     #[test]
@@ -651,6 +681,7 @@ mod tests {
             .execute_batch(
                 "
             DROP TABLE note_attachments;
+            DROP TABLE memos;
             DROP TABLE notes;
             DELETE FROM schema_migrations WHERE version >= 14;
             ",
@@ -671,7 +702,7 @@ mod tests {
 
         migrate(&mut connection).unwrap();
 
-        assert_eq!(schema_version(&connection).unwrap(), 15);
+        assert_eq!(schema_version(&connection).unwrap(), 16);
         let title: String = connection
             .query_row("SELECT title FROM todos", [], |row| row.get(0))
             .unwrap();
@@ -684,6 +715,14 @@ mod tests {
             )
             .unwrap();
         assert_eq!(note_table_count, 1);
+        let memo_table_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'memos'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(memo_table_count, 1);
     }
 
     #[test]
@@ -695,7 +734,8 @@ mod tests {
             .execute_batch(
                 "
                 DROP TABLE note_attachments;
-                DELETE FROM schema_migrations WHERE version = 15;
+                DROP TABLE memos;
+                DELETE FROM schema_migrations WHERE version >= 15;
                 ",
             )
             .unwrap();
@@ -714,7 +754,7 @@ mod tests {
 
         migrate(&mut connection).unwrap();
 
-        assert_eq!(schema_version(&connection).unwrap(), 15);
+        assert_eq!(schema_version(&connection).unwrap(), 16);
         let title: String = connection
             .query_row("SELECT title FROM notes", [], |row| row.get(0))
             .unwrap();
@@ -727,6 +767,53 @@ mod tests {
             )
             .unwrap();
         assert_eq!(attachment_table_count, 1);
+        let memo_table_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'memos'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(memo_table_count, 1);
+    }
+
+    #[test]
+    fn upgrades_v15_database_with_memos_without_touching_notes() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        configure_connection(&connection).unwrap();
+        migrate(&mut connection).unwrap();
+        connection
+            .execute_batch(
+                "
+                DROP TABLE memos;
+                DELETE FROM schema_migrations WHERE version = 16;
+                ",
+            )
+            .unwrap();
+        let identity = device_id(&connection).unwrap();
+        connection
+            .execute(
+                "
+                INSERT INTO notes (
+                    uuid, title, content, color, pinned,
+                    created_at, updated_at, deleted_at, updated_by
+                ) VALUES (?1, '保留便签', '正文', 'yellow', 0, 100, 100, NULL, ?2)
+                ",
+                params!["dddddddd-dddd-4ddd-8ddd-dddddddddddd", identity],
+            )
+            .unwrap();
+
+        migrate(&mut connection).unwrap();
+
+        assert_eq!(schema_version(&connection).unwrap(), CURRENT_SCHEMA_VERSION);
+        let title: String = connection
+            .query_row("SELECT title FROM notes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(title, "保留便签");
+        let memo_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM memos", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(memo_count, 0);
     }
 
     #[test]

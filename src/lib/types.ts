@@ -36,6 +36,18 @@ export interface TodoGroup {
   deleted_at: number | null;
 }
 
+export interface Memo {
+  id: number;
+  uuid: string;
+  title: string;
+  content: string;
+  group_uuid: string | null;
+  pinned: boolean;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+}
+
 export type NoteColor = "default" | "yellow" | "pink" | "green" | "blue";
 
 export interface Note {

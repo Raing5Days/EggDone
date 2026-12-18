@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { noteParts } from "./noteLinks";
+import { dataUrl, fitImage, hostOf, imageSize, memoPreview, normalizeWebUrl, parseMemoDocument } from "./MemoContent";
 
 test("start hidden, reopen, hide on close and reopen again", async () => {
   const bounds = { origin: { x: 42, y: 64 }, size: { width: 448, height: 528 } };
@@ -391,4 +392,116 @@ test("group grid keeps controls outside the scrolled list at large font size", a
   expect(toolbar.height > 0 && toolbar.y >= 0 && toolbar.y + toolbar.height <= after.y).toBe(true);
   expect(toolbar.clipped || toolbar.hidden).toBe(false);
   await app.press("group-done");
+});
+
+test("memo content helpers parse rich documents, image headers and web links", () => {
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png[16] = 0; png[17] = 0; png[18] = 0x02; png[19] = 0x80;
+  png[20] = 0; png[21] = 0; png[22] = 0x01; png[23] = 0xe0;
+  expect(imageSize(png, "image/png")).toEqual({ width: 640, height: 480 });
+  expect(imageSize(Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x0a, 0x00, 0x14, 0x00]), "image/gif")).toEqual({ width: 10, height: 20 });
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0x01, 0x11, 0x00]);
+  expect(imageSize(jpeg, "image/jpeg")).toEqual({ width: 32, height: 16 });
+  expect(imageSize(Uint8Array.from([1, 2, 3]), "image/png")).toBe(null);
+  expect(fitImage(1000, 600, 320, 420)).toEqual({ width: 320, height: 192 });
+  expect(fitImage(100, 600, 320, 420)).toEqual({ width: 70, height: 420 });
+  expect(fitImage(100, 50, 320, 420)).toEqual({ width: 100, height: 50 });
+  expect(dataUrl("image/png", Uint8Array.from([1, 2, 3]))).toBe("data:image/png;base64,AQID");
+  expect(dataUrl("text/plain", Uint8Array.from([1, 2, 3]))).toBe("data:image/png;base64,AQID");
+  expect(normalizeWebUrl("example.com/path?x=1#top")).toBe("https://example.com/path?x=1#top");
+  expect(normalizeWebUrl("HTTP://Example.com/a")).toBe("http://example.com/a");
+  expect(normalizeWebUrl("javascript:alert(1)")).toBe(null);
+  expect(normalizeWebUrl("ftp://example.com/a")).toBe(null);
+  expect(normalizeWebUrl("hello world")).toBe(null);
+  expect(hostOf("https://example.com:8443/a")).toBe("example.com:8443");
+  const doc = JSON.stringify({ type: "doc", content: [
+    { type: "paragraph", content: [{ type: "text", text: "重点", marks: [{ type: "bold" }] }, { type: "image", attrs: { src: "data:image/png;base64,AAAA" } }] },
+    { type: "paragraph", content: [{ type: "text", text: "第二段" }] },
+  ] });
+  expect(parseMemoDocument(doc).kind).toBe("doc");
+  expect(parseMemoDocument("# 普通文本").kind).toBe("markdown");
+  expect(memoPreview(doc)).toBe("重点[图片] 第二段");
+  expect(memoPreview("# 标题\n\n- 列表 [链接](https://example.com)\n![图](data:image/png;base64,AAA)\n**粗体**")).toBe("标题 列表 链接 [图片] 粗体");
+  expect(memoPreview("")).toBe("");
+});
+
+test("notes create, edit, group, pin, search, delete and restore", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760,
+    modules: { "eggdone-native": { "Todos.preview": async (url: string) => JSON.stringify({ title: "示例网页", description: "网页摘要内容", url }) } } });
+  await app.press("filter-notes");
+  expect(app.texts()).toContain("从第一篇笔记开始");
+  expect(app.texts()).toContain("0 篇");
+  await app.press("groups-open");
+  await app.type("group-input", "笔记测试组");
+  await app.press("group-create");
+  await app.press("text:笔记测试组");
+  expect(app.texts()).toContain("该分组暂无笔记");
+  await app.type("memo-input", "周报");
+  await app.press("memo-add");
+  await app.waitFor("memo-title-1");
+  expect(app.value("memo-title-1")).toBe("周报");
+  expect(app.texts().some(t => t.includes("笔记 1"))).toBe(true);
+  expect(app.texts()).toContain("1 篇");
+  await app.type("memo-editor-1", "# 标题\n正文**加粗**");
+  expect(app.texts()).toContain("标题");
+  await app.waitFor("已保存");
+  await app.press("memo-collapse-1");
+  await app.waitFor("memo-open-1");
+  expect(app.texts().join("\n")).toContain("正文加粗");
+  expect(app.texts().join("\n")).not.toContain("**");
+  await app.press("memo-open-1");
+  await app.waitFor("memo-web");
+  await app.press("memo-web");
+  await app.type("memo-web-url", "example.com/article");
+  await app.press("memo-web-go");
+  await app.waitUntil(() => app.texts().includes("示例网页"));
+  app.onPick(() => [{ name: "pixel.png", type: "image/png", data: Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")) }]);
+  await app.press("memo-image");
+  await app.waitFor("已保存");
+  await app.type("memo-editor-1", " 未等保存");
+  await app.press("memo-collapse-1");
+  await app.waitFor("memo-open-1");
+  const shown = app.texts().join("\n");
+  expect(shown).toContain("示例网页");
+  expect(shown).toContain("网页摘要内容");
+  expect(shown).toContain("[图片]");
+  expect(shown).toContain("未等保存");
+  await app.press("memo-open-1");
+  await app.waitFor("memo-editor-1");
+  await app.type("memo-editor-1", " 切换保存");
+  await app.press("filter-all");
+  await app.press("filter-notes");
+  await app.waitFor("memo-open-1");
+  expect(app.texts().join("\n")).toContain("切换保存");
+  await app.press("search-toggle");
+  await app.type("search-input", "摘要");
+  expect(app.texts()).toContain("1 篇");
+  await app.type("search-input", "不存在");
+  expect(app.texts()).toContain("没有匹配的笔记");
+  await app.press("search-toggle");
+  await app.press("memo-pin-1");
+  await app.press("memo-delete-1");
+  expect(app.texts()).toContain("已删除「周报」");
+  expect(app.texts()).toContain("0 篇");
+  await app.press("undo-delete");
+  await app.waitFor("memo-open-1");
+  expect(app.texts()).toContain("1 篇");
+  app.dispose();
+  const reopened = await open("./PanelEntry.tsx", { platform: "windows" });
+  await reopened.press("filter-notes");
+  expect(reopened.texts()).toContain("周报");
+  expect(reopened.texts().join("\n")).toContain("示例网页");
+  expect(reopened.texts().join("\n")).toContain("[图片]");
+  await reopened.press("groups-open");
+  await reopened.press("text:笔记测试组 >> nth=1");
+  expect(reopened.texts()).toContain("周报");
+  await reopened.press("move-1");
+  await reopened.waitFor("group-select-ungrouped");
+  await reopened.press("group-select-ungrouped");
+  expect(reopened.texts()).toContain("该分组暂无笔记");
+  await reopened.press("groups-open");
+  await reopened.press("group-select-all");
+  await reopened.waitFor("memo-open-1");
+  expect(reopened.texts()).toContain("周报");
 });

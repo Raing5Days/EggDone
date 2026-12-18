@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 pub mod db;
+pub mod memos;
 pub mod quick;
 pub mod schedule;
 pub mod todos;
@@ -96,6 +97,31 @@ enum Request {
         due_at: Option<i64>,
     },
     Pin {
+        id: i64,
+        pinned: bool,
+    },
+    Memos,
+    MemoAdd {
+        title: String,
+        content: Option<String>,
+        group_uuid: Option<String>,
+    },
+    MemoUpdate {
+        id: i64,
+        title: String,
+        content: String,
+    },
+    MemoDelete {
+        id: i64,
+    },
+    MemoRestore {
+        id: i64,
+    },
+    MemoMove {
+        id: i64,
+        group_uuid: Option<String>,
+    },
+    MemoPin {
         id: i64,
         pinned: bool,
     },
@@ -224,9 +250,48 @@ fn apply(connection: &mut rusqlite::Connection, request: Request) -> Result<Stri
         Request::Pin { id, pinned } => {
             todos::set_todo_pinned_in_connection(connection, id, pinned)?;
         }
+        Request::Memos => return memos(connection),
+        Request::MemoAdd {
+            title,
+            content,
+            group_uuid,
+        } => {
+            memos::create_memo_in_connection(
+                connection,
+                &title,
+                content.as_deref().unwrap_or(""),
+                group_uuid,
+            )?;
+            return memos(connection);
+        }
+        Request::MemoUpdate { id, title, content } => {
+            memos::update_memo_in_connection(connection, id, &title, &content)?;
+            return memos(connection);
+        }
+        Request::MemoDelete { id } => {
+            memos::delete_memo_in_connection(connection, id)?;
+            return memos(connection);
+        }
+        Request::MemoRestore { id } => {
+            memos::restore_memo_in_connection(connection, id)?;
+            return memos(connection);
+        }
+        Request::MemoMove { id, group_uuid } => {
+            memos::move_memo_in_connection(connection, id, group_uuid)?;
+            return memos(connection);
+        }
+        Request::MemoPin { id, pinned } => {
+            memos::set_memo_pinned_in_connection(connection, id, pinned)?;
+            return memos(connection);
+        }
     }
     let visible = todos::list_todos_from_connection(connection)?;
     serde_json::to_string(&visible).map_err(|error| error.to_string())
+}
+
+fn memos(connection: &rusqlite::Connection) -> Result<String, String> {
+    let list = memos::list_memos_from_connection(connection)?;
+    serde_json::to_string(&list).map_err(|error| error.to_string())
 }
 
 fn groups(connection: &rusqlite::Connection) -> Result<String, String> {
@@ -327,6 +392,32 @@ mod tests {
             .contains("memo"));
         req["expected_updated_at"] = json!(-1);
         assert!(dispatch_on(&mut db, &req.to_string()).is_err());
+    }
+
+    #[test]
+    fn memo_commands_return_the_active_memo_list() {
+        let mut connection = db::open(Path::new(":memory:")).unwrap();
+        let mut run = |request: Value| -> Value {
+            serde_json::from_str(&dispatch_on(&mut connection, &request.to_string()).unwrap())
+                .unwrap()
+        };
+        assert_eq!(run(json!({"op":"memos"})), json!([]));
+        let group = &run(json!({"op":"create_group","name":"HUST"}))[0]["uuid"];
+        let added = run(json!({"op":"memo_add","title":" 周报 ","content":"# 标题","group_uuid":group}));
+        assert_eq!(added[0]["title"], "周报");
+        assert_eq!(added[0]["content"], "# 标题");
+        assert_eq!(added[0]["group_uuid"], *group);
+        let id = &added[0]["id"];
+        let updated = run(json!({"op":"memo_update","id":id,"title":"周报 2","content":"正文"}));
+        assert_eq!(updated[0]["title"], "周报 2");
+        let pinned = run(json!({"op":"memo_pin","id":id,"pinned":true}));
+        assert_eq!(pinned[0]["pinned"], true);
+        let moved = run(json!({"op":"memo_move","id":id,"group_uuid":null}));
+        assert!(moved[0]["group_uuid"].is_null());
+        assert_eq!(run(json!({"op":"memo_delete","id":id})), json!([]));
+        let restored = run(json!({"op":"memo_restore","id":id}));
+        assert_eq!(restored[0]["id"], *id);
+        assert!(dispatch_on(&mut connection, r#"{"op":"memo_update","id":999,"title":"x","content":""}"#).is_err());
     }
 
     #[test]

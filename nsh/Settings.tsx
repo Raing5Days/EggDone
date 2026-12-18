@@ -8,7 +8,7 @@ import { Input } from "nsh/base";
 import { busy, deleteCredentials, failed, reloadSettings, save, settings, status, syncNow, testConnection } from "./sync";
 import type { SyncSettings, SaveSyncSettings } from "./sync";
 
-type Filter = "all" | "active" | "done" | "today";
+type Filter = "all" | "active" | "done" | "today" | "notes";
 
 function editableSettings(saved: SyncSettings | null): SaveSyncSettings {
   return {
@@ -27,7 +27,7 @@ export const fontScale = signal<number>(1);
 const defaultFilter = signal<Filter | "last">("all");
 const lastFilter = signal<Filter>("all");
 const storageError = signal("");
-const isFilter = (s: string | null): s is Filter => s === "all" || s === "active" || s === "done" || s === "today";
+const isFilter = (s: string | null): s is Filter => s === "all" || s === "active" || s === "done" || s === "today" || s === "notes";
 
 function preference(key: string, apply: (value: string | null) => void) {
   let changed = false;

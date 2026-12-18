@@ -780,6 +780,8 @@ dependencies = [
  "http",
  "keyring",
  "nsh-core",
+ "regex",
+ "reqwest",
  "rusqlite",
  "rust-s3",
  "serde",

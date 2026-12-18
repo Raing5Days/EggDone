@@ -6,6 +6,7 @@ mod cloud;
 mod cloud_test;
 mod desktop;
 mod exchange;
+mod web;
 
 // Compile the existing desktop protocol without linking the Tauri runtime.
 use eggdone_core::{db, schedule};
@@ -129,5 +130,10 @@ impl Todos {
     /// Apply a JSON task command and return the refreshed list or an error object.
     pub fn dispatch(request: String) -> String {
         execute(&request).unwrap_or_else(|error| serde_json::json!({ "error": error }).to_string())
+    }
+
+    /// Fetch a web page and return its title, description and final URL as JSON.
+    pub async fn preview(url: String) -> Result<String, String> {
+        web::preview(&url).await
     }
 }
