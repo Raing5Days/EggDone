@@ -166,6 +166,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
       if (Array.isArray(parsed)) {
         error.set("");
         memos.set(parsed as Memo[]);
+        if (command.op !== "memos") changed();
         return parsed as Memo[];
       }
       const message = parsed && typeof parsed === "object" && "error" in parsed ? String((parsed as { error?: unknown }).error ?? "") : "";
@@ -504,16 +505,15 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
               {filter() !== "notes" && <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { if (ids && protectDraft()) return; selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />}
             </View>
             {filter() === "notes" ? (
-              visibleMemos().length === 0 ? (
-                <View testID="memo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
-                  <Egg />
-                  <Text style={{ color: ink, fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示笔记" : query().trim() ? "没有匹配的笔记" : selected() !== "all" ? "该分组暂无笔记" : "从第一篇笔记开始"}</Text>
-                  <Text style={{ color: muted, fontSize: 12 * fontScale() }}>{query().trim() ? "试试其他关键词或筛选条件" : "在上方新建笔记，支持 Markdown、图片和网页"}</Text>
-                </View>
-              ) : (
-                <Memos memos={visibleMemos} groups={groups} dispatchGroup={dispatchGroup} expanded={expandedMemo}
-                  setExpanded={id => expandedMemo.set(id)} narrow={narrow} save={saveMemo} move={moveMemo} pin={pinMemo} remove={removeMemo} />
-              )
+              <Memos memos={visibleMemos} groups={groups} dispatchGroup={dispatchGroup} expanded={expandedMemo}
+                setExpanded={id => expandedMemo.set(id)} narrow={narrow} save={saveMemo} move={moveMemo} pin={pinMemo} remove={removeMemo}
+                empty={() => (
+                  <View testID="memo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
+                    <Egg />
+                    <Text style={{ color: ink, fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示笔记" : query().trim() ? "没有匹配的笔记" : selected() !== "all" ? "该分组暂无笔记" : "从第一篇笔记开始"}</Text>
+                    <Text style={{ color: muted, fontSize: 12 * fontScale() }}>{query().trim() ? "试试其他关键词或筛选条件" : "在上方新建笔记，支持 Markdown、图片和网页"}</Text>
+                  </View>
+                )} />
             ) : visible().length === 0 ? (
               <View testID="todo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
                 <Egg />

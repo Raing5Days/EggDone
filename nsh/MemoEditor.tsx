@@ -5,6 +5,7 @@ import { Todos } from "eggdone-native";
 import pin from "./pin.svg";
 import trash from "./trash.svg";
 import { Groups, type GroupCommand } from "./Groups";
+import { pickingFile } from "./DataSettings";
 import { fontScale } from "./Settings";
 import { taskIcon } from "./TaskMenu";
 import {
@@ -46,31 +47,44 @@ export function MemoEditor(props: MemoEditorProps) {
   } catch { /* an empty editor already has its caret at the end */ }
 
   const title = signal(initial.title);
+  const groupUuid = signal<string | null>(initial.group_uuid);
+  const pinnedState = signal(initial.pinned);
   const status = signal<SaveStatus>("saved");
   const notice = signal("");
   const webOpen = signal(false);
   const webUrl = signal("");
   const webBusy = signal(false);
   const webError = signal("");
-  const selectionTick = signal(0);
-  const contentHeight = signal(0);
-  let dirty = false;
+  const selectionTick = signal(0);  let dirty = false;
   let removed = false;
   let picking = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let savedContent = session.isEmpty ? "" : JSON.stringify(session.getJSON());
+  let savedTitle = Array.from(initial.title.trim()).slice(0, 200).join("");
 
   function setSavedState(next: SaveStatus) {
     status.set(next);
   }
 
-  function flush() {
+  function serializeContent() {
+    return session.isEmpty ? "" : JSON.stringify(session.getJSON());
+  }
+
+  function flush(silent = false) {
     clearTimeout(timer);
     timer = undefined;
-    if (!dirty) return true;
     if (removed) return false;
-    const content = session.isEmpty ? "" : JSON.stringify(session.getJSON());
+    const content = serializeContent();
     const value = Array.from(title().trim()).slice(0, 200).join("");
-    setSavedState("saving");
+    // Compare with the last committed document, not just the onChange flag:
+    // the final key or IME commit can land right before collapse/switch while
+    // its JS change event is still in flight.
+    if (content === savedContent && value === savedTitle) {
+      dirty = false;
+      if (!silent) setSavedState("saved");
+      return true;
+    }
+    if (!silent) setSavedState("saving");
     let ok = false;
     try {
       ok = props.save(id, value, content);
@@ -78,11 +92,16 @@ export function MemoEditor(props: MemoEditorProps) {
       ok = false;
     }
     if (ok) {
+      savedContent = content;
+      savedTitle = value;
       dirty = false;
-      setSavedState("saved");
-      notice.set("");
-    } else {
+      if (!silent) {
+        setSavedState("saved");
+        notice.set("");
+      }
+    } else if (!silent) {
       setSavedState("error");
+      notice.set("保存失败，请重试");
     }
     return ok;
   }
@@ -97,18 +116,19 @@ export function MemoEditor(props: MemoEditorProps) {
 
   cleanup(() => {
     clearTimeout(timer);
-    if (!removed) flush();
+    if (!removed) flush(true);
     session.dispose();
   });
 
   const minEditorHeight = Math.max(124, Math.round(148 * fontScale()));
   const maxEditorHeight = Math.max(minEditorHeight + 70, Math.round(340 * fontScale()));
+  const editorHeight = signal(minEditorHeight);
   const bodyFont = 14 * fontScale();
   const lineHeight = Math.round(21 * fontScale());
 
-  function editorHeight() {
-    const measured = contentHeight();
-    return Math.min(maxEditorHeight, Math.max(minEditorHeight, measured > 0 ? Math.round(measured + 20) : minEditorHeight));
+  function measureEditor(contentHeight: number) {
+    const next = Math.min(maxEditorHeight, Math.max(minEditorHeight, Math.round(contentHeight + 20)));
+    if (next !== editorHeight()) editorHeight.set(next);
   }
 
   function focusEditor() {
@@ -182,6 +202,7 @@ export function MemoEditor(props: MemoEditorProps) {
   async function pickImage() {
     if (picking) return;
     picking = true;
+    pickingFile.set(true);
     clearNotice();
     try {
       const picked = await Picker.pickImages({ multiple: false, maxDimension: 480, format: "compatible" });
@@ -197,7 +218,9 @@ export function MemoEditor(props: MemoEditorProps) {
     } catch {
       notice.set("无法读取图片，请重试");
     } finally {
+      pickingFile.set(false);
       picking = false;
+      focusEditor();
     }
   }
 
@@ -220,8 +243,10 @@ export function MemoEditor(props: MemoEditorProps) {
   }
 
   function toggleWeb() {
-    webOpen.set(!webOpen());
+    const open = !webOpen();
+    webOpen.set(open);
     webError.set("");
+    if (!open) focusEditor();
   }
 
   function webErrorMessage(error: unknown) {
@@ -286,25 +311,39 @@ export function MemoEditor(props: MemoEditorProps) {
     }
   }
 
+  function currentMemo(): Memo {
+    return { ...initial, title: title().trim(), group_uuid: groupUuid(), pinned: pinnedState() };
+  }
+
   function onRemove() {
     clearTimeout(timer);
     flush();
     removed = true;
-    props.remove(props.memo());
+    props.remove(currentMemo());
   }
 
   function onMove(uuid: string | null) {
-    flush();
-    return props.move(props.memo(), uuid);
+    if (!flush()) return false;
+    const ok = props.move(currentMemo(), uuid);
+    if (ok) {
+      groupUuid.set(uuid);
+      focusEditor();
+    }
+    return ok;
   }
 
   function onPin() {
-    flush();
-    return props.pin(props.memo());
+    if (!flush()) return false;
+    const ok = props.pin(currentMemo());
+    if (ok) {
+      pinnedState.update(value => !value);
+      focusEditor();
+    }
+    return ok;
   }
 
   function collapse() {
-    flush();
+    if (!flush()) return;
     props.collapse();
   }
 
@@ -316,7 +355,7 @@ export function MemoEditor(props: MemoEditorProps) {
     }
   }
 
-  const pinned = () => props.memo().pinned;
+  const pinned = () => pinnedState();
 
   return (
     <View style={{ gap: 7 }}>
@@ -366,7 +405,7 @@ export function MemoEditor(props: MemoEditorProps) {
             <Text style={{ fontSize: 12 * fontScale(), color: ink, fontWeight: 700 }}>{webBusy() ? "解析中…" : "解析"}</Text>
           </View>
           <View testID="memo-web-cancel" role="button" accessibilityLabel="取消网页解析"
-            onPress={() => { webOpen.set(false); webError.set(""); }}
+            onPress={() => { webOpen.set(false); webError.set(""); focusEditor(); }}
             style={{ ...action, height: 28, paddingHorizontal: 6 }}>
             <Text style={{ fontSize: 12 * fontScale(), color: muted }}>取消</Text>
           </View>
@@ -405,8 +444,7 @@ export function MemoEditor(props: MemoEditorProps) {
             },
           }}
           onContentSizeChange={e => {
-            const height = Math.round(e.contentSize.height);
-            if (Math.abs(contentHeight() - height) > 0.5) contentHeight.set(height);
+            measureEditor(e.contentSize.height);
           }}
           onChange={() => { selectionTick.update(n => n + 1); schedule(); }}
           onSelectionChange={() => { selectionTick.update(n => n + 1); }}
@@ -417,7 +455,7 @@ export function MemoEditor(props: MemoEditorProps) {
       )}
       <View style={{ ...row, gap: 5, paddingTop: 1 }}>
         <Groups compact={() => props.narrow() || fontScale() > 1.15} groups={props.groups}
-          selected={() => props.memo().group_uuid} taskId={id} dispatch={props.dispatchGroup}
+          selected={() => groupUuid()} taskId={id} dispatch={props.dispatchGroup}
           onSelect={uuid => onMove(uuid)} />
         <View style={{ flex: 1 }} />
         <Text testID={`memo-status-${id}`} style={{ fontSize: 11 * fontScale(), color: status() === "error" ? "#AD392B" : muted }}>{statusLabel()}</Text>

@@ -525,3 +525,38 @@ test("notes create, edit, group, pin, search, delete and restore", async () => {
   await reopened.waitFor("memo-open-1");
   expect(reopened.texts()).toContain("周报");
 });
+
+test("note autosave keeps the editor session and pending local UI", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760 });
+  await app.press("filter-notes");
+  // Earlier tests in this file share the SQLite file and leave one note behind.
+  if (app.layout("memo-open-1") != null) {
+    await app.press("memo-delete-1");
+    await app.waitFor("undo-delete");
+  }
+  await app.type("memo-input", "自动保存");
+  await app.press("memo-add");
+  await app.waitFor("label:收起笔记");
+  await app.type("label:笔记内容", "第一段");
+  await app.press("memo-web");
+  await app.waitFor("memo-web-url");
+  await app.waitFor("已保存");
+  expect(app.layout("memo-web-url")).not.toBeNull();
+  await app.type("memo-web-url", "example.com");
+  expect(app.value("memo-web-url")).toBe("example.com");
+  await app.press("memo-web-cancel");
+  expect(app.layout("memo-web-url")).toBeNull();
+
+  await app.type("label:笔记内容", " 继续输入");
+  await app.waitFor("已保存");
+  expect(app.texts().join("|")).toContain("第一段 继续输入");
+  await app.type("label:笔记内容", " 最后");
+  await app.press("label:收起笔记");
+  await app.waitUntil(() => app.layout("label:收起笔记") == null);
+  expect(app.texts().join("|")).toContain("第一段 继续输入 最后");
+
+  app.dispose();
+  const reopened = await open("./PanelEntry.tsx", { platform: "windows" });
+  await reopened.press("filter-notes");
+  expect(reopened.texts().join("|")).toContain("第一段 继续输入 最后");
+});

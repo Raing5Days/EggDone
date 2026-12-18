@@ -1,4 +1,4 @@
-import { Image, List, Text, View } from "nsh";
+import { effect, Image, List, signal, Text, View, type JSX } from "nsh";
 import type { Memo, TodoGroup } from "../src/lib/types";
 import pin from "./pin.svg";
 import trash from "./trash.svg";
@@ -24,57 +24,78 @@ export interface MemosProps {
   move: (memo: Memo, groupUuid: string | null) => boolean;
   pin: (memo: Memo) => boolean;
   remove: (memo: Memo) => void;
+  empty: () => JSX.Element;
 }
 
-export function Memos(props: MemosProps) {
+function MemoRow(props: MemosProps & { item: () => Memo }) {
   function titleOf(memo: Memo) {
     return memo.title.trim() || "未命名笔记";
   }
 
   return (
-    <List testID="memo-list" each={props.memos()} keyExtractor={m => String(m.id)} estimatedItemSize={64}
-      style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
-      {item => (
-        <View testID={`memo-${item().id}`}
-          style={{ paddingHorizontal: props.expanded() === item().id ? 10 : 7, paddingVertical: props.expanded() === item().id ? 10 : 6,
-            minHeight: props.expanded() === item().id ? undefined : 50, gap: 5, borderWidth: 1,
-            borderColor: props.expanded() === item().id ? "#E0CD9E" : item().pinned ? "#F2D587" : line,
-            borderRadius: props.expanded() === item().id ? 14 : 12,
-            backgroundColor: item().pinned ? (props.expanded() === item().id ? "#FFF9EA" : "#FFF6D9") : "#FFFFFF" }}>
-          {props.expanded() === item().id ? (
-            <MemoEditor memo={item} groups={props.groups} dispatchGroup={props.dispatchGroup} narrow={props.narrow}
-              save={props.save} move={props.move} pin={props.pin} remove={props.remove}
-              collapse={() => props.setExpanded(null)} />
-          ) : (
-            <View style={{ ...row, gap: 4 }}>
-              <View style={{ width: 3, alignSelf: "stretch", marginVertical: 3, borderRadius: 2, backgroundColor: item().pinned ? "#E2A316" : "#ECE0C8" }} />
-              <View testID={`memo-open-${item().id}`} role="button" accessibilityLabel={`打开笔记 ${titleOf(item())}`}
-                onPress={() => props.setExpanded(item().id)}
-                style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 4, borderRadius: 7, cursor: "pointer" }}
-                hoverStyle={{ backgroundColor: "#FFF4D6" }}>
-                <Text style={{ fontSize: 14 * fontScale(), fontWeight: 700, color: ink, numberOfLines: 1 }}>{titleOf(item())}</Text>
-                <Text testID={`memo-preview-${item().id}`}
-                  style={{ fontSize: 12 * fontScale(), lineHeight: Math.round(17 * fontScale()), color: muted, numberOfLines: 2 }}>
-                  {memoPreview(item().content) || "暂无内容，点击编辑"}
-                </Text>
-              </View>
-              <Groups compact={() => props.narrow() || fontScale() > 1.15} groups={props.groups}
-                selected={() => item().group_uuid} taskId={item().id} dispatch={props.dispatchGroup}
-                onSelect={uuid => props.move(item(), uuid)} />
-              <View testID={`memo-pin-${item().id}`} role="button" accessibilityLabel={item().pinned ? "取消置顶" : "置顶笔记"}
-                accessibilityState={{ pressed: item().pinned }}
-                style={{ ...taskIcon, backgroundColor: item().pinned ? "#FFE395" : "transparent" }}
-                hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => props.pin(item())}>
-                <Image src={pin} style={{ width: 17, height: 17, tintColor: item().pinned ? "#805100" : muted }} />
-              </View>
-              <View testID={`memo-delete-${item().id}`} role="button" accessibilityLabel="删除笔记"
-                style={taskIcon} hoverStyle={{ backgroundColor: "#FFE9E2" }} onPress={() => props.remove(item())}>
-                <Image src={trash} style={{ width: 17, height: 17, tintColor: "#B55946" }} />
-              </View>
-            </View>
-          )}
+    <View testID={`memo-${props.item().id}`}
+      style={{ paddingHorizontal: props.expanded() === props.item().id ? 10 : 7, paddingVertical: props.expanded() === props.item().id ? 10 : 6,
+        minHeight: props.expanded() === props.item().id ? undefined : 50, gap: 5, borderWidth: 1,
+        borderColor: props.expanded() === props.item().id ? "#E0CD9E" : props.item().pinned ? "#F2D587" : line,
+        borderRadius: props.expanded() === props.item().id ? 14 : 12,
+        backgroundColor: props.item().pinned ? (props.expanded() === props.item().id ? "#FFF9EA" : "#FFF6D9") : "#FFFFFF" }}>
+      {props.expanded() === props.item().id ? (
+        <MemoEditor memo={props.item} groups={props.groups} dispatchGroup={props.dispatchGroup} narrow={props.narrow}
+          save={props.save} move={props.move} pin={props.pin} remove={props.remove}
+          collapse={() => props.setExpanded(null)} />
+      ) : (
+        <View style={{ ...row, gap: 4 }}>
+          <View style={{ width: 3, alignSelf: "stretch", marginVertical: 3, borderRadius: 2, backgroundColor: props.item().pinned ? "#E2A316" : "#ECE0C8" }} />
+          <View testID={`memo-open-${props.item().id}`} role="button" accessibilityLabel={`打开笔记 ${titleOf(props.item())}`}
+            onPress={() => props.setExpanded(props.item().id)}
+            style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 4, borderRadius: 7, cursor: "pointer" }}
+            hoverStyle={{ backgroundColor: "#FFF4D6" }}>
+            <Text style={{ fontSize: 14 * fontScale(), fontWeight: 700, color: ink, numberOfLines: 1 }}>{titleOf(props.item())}</Text>
+            <Text testID={`memo-preview-${props.item().id}`}
+              style={{ fontSize: 12 * fontScale(), lineHeight: Math.round(17 * fontScale()), color: muted, numberOfLines: 2 }}>
+              {memoPreview(props.item().content) || "暂无内容，点击编辑"}
+            </Text>
+          </View>
+          <Groups compact={() => props.narrow() || fontScale() > 1.15} groups={props.groups}
+            selected={() => props.item().group_uuid} taskId={props.item().id} dispatch={props.dispatchGroup}
+            onSelect={uuid => props.move(props.item(), uuid)} />
+          <View testID={`memo-pin-${props.item().id}`} role="button" accessibilityLabel={props.item().pinned ? "取消置顶" : "置顶笔记"}
+            accessibilityState={{ pressed: props.item().pinned }}
+            style={{ ...taskIcon, backgroundColor: props.item().pinned ? "#FFE395" : "transparent" }}
+            hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => props.pin(props.item())}>
+            <Image src={pin} style={{ width: 17, height: 17, tintColor: props.item().pinned ? "#805100" : muted }} />
+          </View>
+          <View testID={`memo-delete-${props.item().id}`} role="button" accessibilityLabel="删除笔记"
+            style={taskIcon} hoverStyle={{ backgroundColor: "#FFE9E2" }} onPress={() => props.remove(props.item())}>
+            <Image src={trash} style={{ width: 17, height: 17, tintColor: "#B55946" }} />
+          </View>
         </View>
       )}
-    </List>
+    </View>
+  );
+}
+
+export function Memos(props: MemosProps) {
+  // While a note is open, its editor owns the working copy. Refreshing the
+  // list (autosave, sync or watcher) must not recreate the editor and reset
+  // its caret, selection or undo history. Refresh the list on open/close.
+  const rows = signal<Memo[]>(props.memos());
+  let expandedId = props.expanded();
+  effect(() => {
+    const nextExpanded = props.expanded();
+    const nextRows = props.memos();
+    if (nextExpanded !== expandedId || nextExpanded === null) rows.set(nextRows);
+    expandedId = nextExpanded;
+  });
+
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      {rows().length === 0 ? props.empty() : (
+        <List testID="memo-list" each={rows()} keyExtractor={m => String(m.id)} estimatedItemSize={64}
+          style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
+          {item => <MemoRow {...props} item={item} />}
+        </List>
+      )}
+    </View>
   );
 }
