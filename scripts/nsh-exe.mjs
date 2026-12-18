@@ -49,7 +49,7 @@ include!(r#"${resolve('scripts/nsh-exe.rs')}"#);
 const target = 'x86_64-pc-windows-msvc';
 process.env.RUSTFLAGS = `${process.env.RUSTFLAGS ?? ''} -Ctarget-feature=+crt-static`.trim();
 run('cargo', 'rustc', '--manifest-path', join(app, 'Cargo.toml'), '--example', 'eggdone',
-  '--no-default-features', '--features', 'js,svg,net', '--target', target, '--target-dir', join(rust, 'target'), '--release', '--', '-C', `link-arg=${resource}`);
+  '--no-default-features', '--features', 'js,svg,net,rich-editor', '--target', target, '--target-dir', join(rust, 'target'), '--release', '--', '-C', `link-arg=${resource}`);
 const destination = process.env.EGGDONE_NSH_OUT_DIR || 'package/nsh';
 mkdirSync(destination, { recursive: true });
 const exe = join(destination, 'EggDone.exe');
