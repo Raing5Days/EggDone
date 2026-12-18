@@ -88,7 +88,8 @@ export function Batch(props: {
           {action("move-ungrouped", "未分组", () => apply(id => ({ op: "move", id, group_uuid: null })))}
           {props.groups().length > 0 && (
             <List each={props.groups()} keyExtractor={g => g.uuid} estimatedItemSize={32}
-              style={{ height: Math.min(props.groups().length * 32, 160) }}>
+              numColumns={2} contentStyle={{ columnGap: 4, rowGap: 2 }}
+              style={{ height: Math.min(Math.ceil(props.groups().length / 2) * 32, 160) }}>
               {item => action(`move-${item().id}`, item().name, () => apply(id => ({ op: "move", id, group_uuid: item().uuid })))}
             </List>
           )}

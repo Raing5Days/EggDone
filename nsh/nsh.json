@@ -2,7 +2,7 @@
   "name": "EggDone",
   "id": "com.eggdone.desktop.nsh",
   "version": "1.0.8",
-  "build": 2,
+  "build": 3,
   "singleInstance": true,
   "capabilities": { "application": true, "windows": true, "statusBar": true, "picker": true, "openUrl": { "schemes": ["http", "https"] } },
   "dependencies": {

@@ -99,10 +99,10 @@ export function Groups(props: {
   function option(id: string, label: string, uuid: string | null) {
     return (
       <View role="button" testID={id} onPress={() => choose(uuid)} hoverStyle={hover}
-        style={{ ...button, ...row, gap: 8, backgroundColor: props.selected() === uuid ? "#FFEDBD" : "transparent" }}>
-        <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: uuid ? colors.yellow : colors.gray }} />
-        <Text style={{ flex: 1, fontSize: 13 * fontScale(), color: ink }}>{label}</Text>
-        {props.selected() === uuid && <Text style={{ color: ink }}>✓</Text>}
+        style={{ ...button, ...row, flex: 1, minWidth: 0, gap: 6, paddingHorizontal: 6,
+          backgroundColor: props.selected() === uuid ? "#FFE9A8" : "transparent" }}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: uuid ? colors.yellow : colors.gray }} />
+        <Text style={{ flex: 1, numberOfLines: 1, fontSize: 13 * fontScale(), color: ink }}>{label}</Text>
       </View>
     );
   }
@@ -110,7 +110,7 @@ export function Groups(props: {
   return (
     <Popover open={open()} onOpenChange={e => { manage(null); open.set(e.open); }}
       align={moving ? "end" : "start"} offset={5} margin={10}
-      popupStyle={{ width: moving ? 196 : 316, padding: 8, gap: 4, borderRadius: 14, borderWidth: 1,
+      popupStyle={{ width: moving ? 268 : 316, padding: 8, gap: 4, borderRadius: 14, borderWidth: 1,
         borderColor: "#E9DCC3", backgroundColor: "#FFFCF2DE", backdropFilter: "blur(14px)",
         boxShadow: "0 6px 18px #50360624" }}
       trigger={
@@ -160,27 +160,27 @@ export function Groups(props: {
           )}
         </View>
       ) : (
-        <View style={{ gap: 4 }}>
+        <View style={{ ...row, gap: 4 }}>
           {!moving && option("group-select-all", "全部分组", "all")}
           {option("group-select-ungrouped", "未分组", null)}
         </View>
       )}
       {props.groups().length > 0 && (
         <List testID="group-list" each={props.groups()} keyExtractor={g => g.uuid} estimatedItemSize={36}
-          style={{ height: Math.min(props.groups().length * 36, moving ? 144 : 108) }}>
+          numColumns={2} contentStyle={{ columnGap: 4, rowGap: 2 }}
+          style={{ height: Math.min(Math.ceil(props.groups().length / 2) * 36, moving ? 144 : 108) }}>
           {item => (
-            <View style={{ borderRadius: 10, paddingVertical: 2, backgroundColor: props.selected() === item().uuid ? "#FFF0C2" : "transparent" }}>
+            <View style={{ borderRadius: 10, paddingVertical: 2, backgroundColor: props.selected() === item().uuid ? "#FFE9A8" : "transparent" }}>
               <View style={row}>
                 <View testID={`group-select-${item().id}`} role="button" onPress={() => choose(item().uuid)}
-                  style={{ ...button, ...row, flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 8 }} hoverStyle={hover}>
-                  <View testID={`group-dot-${item().name}`} style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: groupColor(item().color) }} />
-                  <Text style={{ flex: 1, numberOfLines: 1, color: ink, fontSize: 14 * fontScale(), fontWeight: 600 }}>{item().name}</Text>
-                  <Text style={{ color: ink, fontSize: 12 * fontScale() }}>{props.selected() === item().uuid ? "✓" : ""}</Text>
+                  style={{ ...button, ...row, flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 4, paddingHorizontal: 5 }} hoverStyle={hover}>
+                  <View testID={`group-dot-${item().name}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: groupColor(item().color) }} />
+                  <Text style={{ flex: 1, numberOfLines: 1, color: ink, fontSize: 13 * fontScale(), fontWeight: 600 }}>{item().name}</Text>
                 </View>
                 {!moving && (
                   <View testID={`group-more-${item().id}`} role="button" accessibilityLabel={`管理分组 ${item().name}`}
                     accessibilityState={{ expanded: expanded() === item().uuid }} onPress={() => manage(item().uuid)}
-                    style={{ ...button, width: 40, flexShrink: 0, alignItems: "center", backgroundColor: expanded() === item().uuid ? colors.yellow : "transparent" }}
+                    style={{ ...button, width: 24, flexShrink: 0, paddingHorizontal: 0, alignItems: "center", backgroundColor: expanded() === item().uuid ? colors.yellow : "transparent" }}
                     hoverStyle={expanded() === item().uuid ? undefined : hover}>
                     <Text style={{ fontSize: 14, color: ink, numberOfLines: 1 }}>•••</Text>
                   </View>

@@ -306,13 +306,29 @@ test("multiline note keeps raw text and opens only the pressed web link", async 
   expect(reopened.value("edit-note")).toBe("");
 });
 
-test("group controls stay outside the scrolled list at large font size", async () => {
+test("group grid keeps controls outside the scrolled list at large font size", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows", width: 360, height: 420, storage: { fontScale: "1.3" } });
   await app.press("groups-open");
   const names = ["模型Loop 调优", "HUST", "OBF"];
   for (const name of ["滚动测试", ...names]) {
     await app.type("group-input", name);
     await app.press("group-create");
+  }
+  // Groups are laid out as a two-column grid: a row shares y, x orders its cells.
+  const all = app.layout("group-select-all")!, ungrouped = app.layout("group-select-ungrouped")!;
+  expect(Math.abs(all.y - ungrouped.y)).toBeLessThan(1);
+  expect(all.x < ungrouped.x).toBe(true);
+  const moreBox = (name: string) => app.layout(`label:管理分组 ${name}`)!;
+  const earlier = (a: string, b: string) => {
+    const boxA = moreBox(a), boxB = moreBox(b);
+    const ya = Math.round(boxA.y), yb = Math.round(boxB.y);
+    return ya < yb || (ya === yb && boxA.x < boxB.x);
+  };
+  const cells = ["滚动测试", ...names].map(moreBox);
+  expect([...new Set(cells.map(c => Math.round(c.x)))].length).toBe(2);
+  expect([...new Set(cells.map(c => Math.round(c.y)))].length <= 3).toBe(true);
+  for (let i = 1; i < names.length + 1; i++) {
+    expect(earlier(["滚动测试", ...names][i - 1], ["滚动测试", ...names][i])).toBe(true);
   }
   await app.scroll("group-list", 900);
   for (const name of names) {
@@ -323,7 +339,7 @@ test("group controls stay outside the scrolled list at large font size", async (
     expect(hit.x >= bounds.x && hit.x + hit.width <= bounds.x + bounds.width).toBe(true);
     await app.press(more, { position: { x: 2, y: 2 } });
     await app.waitFor(`管理 · ${name}`);
-    await app.press(more, { position: { x: 37, y: 29 } });
+    await app.press(more, { position: { x: 21, y: 29 } });
     await app.waitFor("group-select-all");
     await app.press(more);
     await app.waitFor(`管理 · ${name}`);
@@ -337,7 +353,7 @@ test("group controls stay outside the scrolled list at large font size", async (
       expect(control.clipped || control.hidden).toBe(false);
       expect(control.x >= toolbar.x && control.x + control.width <= toolbar.x + toolbar.width).toBe(true);
     }
-    expect(app.layout(more)!.width).toBe(40);
+    expect(app.layout(more)!.width).toBe(24);
     await app.press("id:group-management >> text:改名");
     expect(app.value("group-input")).toBe(name);
     await app.press("group-cancel");
@@ -345,7 +361,7 @@ test("group controls stay outside the scrolled list at large font size", async (
   await app.press("id:group-management >> text:颜色");
   await app.press("group-color-blue");
   expect(app.viewStyle("group-dot-OBF")!.backgroundColor).toBe("#72aee7ff");
-  const last = () => app.layout("label:管理分组 OBF")!.y > app.layout("label:管理分组 HUST")!.y;
+  const last = () => earlier("HUST", "OBF");
   expect(last()).toBe(true);
   await app.press("id:group-management >> text:上移");
   await app.waitFor("管理 · OBF");
@@ -358,4 +374,21 @@ test("group controls stay outside the scrolled list at large font size", async (
   await app.press("group-done");
   await app.waitFor("group-select-all");
   expect(app.texts()).toContain("OBF");
+  // More than three rows scroll: the last row's controls stay inside the list after scrolling.
+  for (const name of ["额外一", "额外二", "额外三", "额外四"]) {
+    await app.type("group-input", name);
+    await app.press("group-create");
+  }
+  const cut = app.layout("label:管理分组 额外四")!, top = app.layout("group-list")!;
+  expect(cut.hidden || cut.clipped || cut.y + cut.height > top.y + top.height).toBe(true);
+  await app.scroll("group-list", 900);
+  const bottom = app.layout("label:管理分组 额外四")!, list = app.layout("group-list")!;
+  expect(bottom.hidden || bottom.clipped).toBe(false);
+  expect(bottom.y >= list.y && bottom.y + bottom.height <= list.y + list.height).toBe(true);
+  await app.press("label:管理分组 额外四", { position: { x: 2, y: 2 } });
+  await app.waitFor("管理 · 额外四");
+  const toolbar = app.layout("group-management")!, after = app.layout("group-list")!;
+  expect(toolbar.height > 0 && toolbar.y >= 0 && toolbar.y + toolbar.height <= after.y).toBe(true);
+  expect(toolbar.clipped || toolbar.hidden).toBe(false);
+  await app.press("group-done");
 });
