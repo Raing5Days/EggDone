@@ -1,5 +1,5 @@
 import { pickingFile } from "./DataSettings";
-import { appInfo, cleanup, computed, effect, mount, signal, Text, untracked, View } from "nsh";
+import { appInfo, cleanup, computed, createMotion, effect, mount, signal, Text, untracked, View, type MotionSpec } from "nsh";
 import { Application, Tray, Window } from "nsh/desktop";
 import { cancelShortcutCapture, startShortcut } from "./Shortcut";
 import icon from "./tray.png";
@@ -20,6 +20,21 @@ function about() {
     </View>
   ), { id: "about", title: "关于 EggDone", defaultSize: { width: 320, height: 160 }, defaultPosition: "center", resizable: false });
 }
+
+// The panel slides a few pixels into place as it comes and goes. A fade would
+// need a translucent layer over the whole panel, which the Windows renderer
+// only ever allocates again: about 1MB leaked per play, measured over repeated
+// show/hide cycles, so the motion stays on translation alone.
+const enterMotion: MotionSpec = {
+  keyframes: { translateY: [6, 0] },
+  duration: 190,
+  easing: [0.16, 1, 0.3, 1],
+};
+const exitMotion: MotionSpec = {
+  keyframes: { translateY: [0, 4] },
+  duration: 130,
+  easing: [0.4, 0, 1, 1],
+};
 
 function ResizeHandles() {
   const edge = { position: "absolute", zIndex: 10 } as const;
@@ -46,24 +61,49 @@ function App() {
   const addRequest = signal(0);
   const todayRequest = signal(0);
   const today = computed(() => localDate(new Date(clock())));
+  const motion = createMotion({ initial: { translateY: 6 } });
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
+  let hideToken = 0;
+  let dismissing = false;
   const hide = () => {
     clearTimeout(blurTimer);
     cancelShortcutCapture();
-    Window.get("main")?.hide();
+    const panel = Window.get("main");
+    if (!panel) return;
+    if (dismissing) return;
+    if (!panel.state()?.visible) {
+      panel.hide();
+      return;
+    }
+    dismissing = true;
+    const token = ++hideToken;
+    void motion.play(exitMotion).then(({ finished }) => {
+      if (!finished || token !== hideToken) return;
+      dismissing = false;
+      Window.get("main")?.hide();
+    });
   };
   const show = () => {
     clearTimeout(blurTimer);
     const panel = Window.get("main");
     if (!panel) {
       opened.set(true);
+      void motion.play(enterMotion);
       return;
     }
+    const animate = dismissing || !panel.state()?.visible;
+    hideToken++;
+    dismissing = false;
     const { origin, size } = panelBounds();
     if (origin !== "center") panel.setBounds({ origin, size });
     panel.focus();
+    if (animate) void motion.play(enterMotion);
   };
-  const toggle = () => Window.get("main")?.state()?.visible ? hide() : show();
+  const toggle = () => {
+    const panel = Window.get("main");
+    if (panel?.state()?.visible && !dismissing) hide();
+    else show();
+  };
   const showToday = (id: number | null) => {
     trayTodoId.set(id);
     todayRequest.update(n => n + 1);
@@ -112,13 +152,19 @@ function App() {
       onFocusChange={({ focused }) => {
         // A tray click can arrive just after blur. Let the click resolve visibility first.
         clearTimeout(blurTimer);
-        if (!focused && !pickingFile()) blurTimer = setTimeout(() => {
+        if (focused) {
+          if (dismissing) show();
+          return;
+        }
+        if (!pickingFile()) blurTimer = setTimeout(() => {
           if (!Window.get("main")?.state()?.focused) hide();
         }, 180);
       }}>
-      {() => <View style={{ flex: 1 }}>
-        <Panel addRequest={addRequest} todayRequest={todayRequest} />
-        <ResizeHandles />
+      {() => <View style={{ flex: 1, backgroundColor: "#FFFBF2" }}>
+        <View style={{ flex: 1, transform: motion.transform }}>
+          <Panel addRequest={addRequest} todayRequest={todayRequest} />
+          <ResizeHandles />
+        </View>
       </View>}
     </Window>
   );
