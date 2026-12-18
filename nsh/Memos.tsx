@@ -36,19 +36,21 @@ export function Memos(props: MemosProps) {
       style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
       {item => (
         <View testID={`memo-${item().id}`}
-          style={{ paddingHorizontal: props.expanded() === item().id ? 8 : 6, paddingVertical: props.expanded() === item().id ? 8 : 5,
-            minHeight: props.expanded() === item().id ? undefined : 48, gap: 5, borderWidth: 1,
-            borderColor: props.expanded() === item().id ? "#E4C987" : item().pinned ? "#F2D587" : line,
-            borderRadius: 12, backgroundColor: item().pinned ? "#FFF6D9" : "#FFFFFF" }}>
+          style={{ paddingHorizontal: props.expanded() === item().id ? 10 : 7, paddingVertical: props.expanded() === item().id ? 10 : 6,
+            minHeight: props.expanded() === item().id ? undefined : 50, gap: 5, borderWidth: 1,
+            borderColor: props.expanded() === item().id ? "#E0CD9E" : item().pinned ? "#F2D587" : line,
+            borderRadius: props.expanded() === item().id ? 14 : 12,
+            backgroundColor: item().pinned ? (props.expanded() === item().id ? "#FFF9EA" : "#FFF6D9") : "#FFFFFF" }}>
           {props.expanded() === item().id ? (
             <MemoEditor memo={item} groups={props.groups} dispatchGroup={props.dispatchGroup} narrow={props.narrow}
               save={props.save} move={props.move} pin={props.pin} remove={props.remove}
               collapse={() => props.setExpanded(null)} />
           ) : (
-            <View style={row}>
+            <View style={{ ...row, gap: 4 }}>
+              <View style={{ width: 3, alignSelf: "stretch", marginVertical: 3, borderRadius: 2, backgroundColor: item().pinned ? "#E2A316" : "#ECE0C8" }} />
               <View testID={`memo-open-${item().id}`} role="button" accessibilityLabel={`打开笔记 ${titleOf(item())}`}
                 onPress={() => props.setExpanded(item().id)}
-                style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 4, borderRadius: 6, cursor: "pointer" }}
+                style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 4, borderRadius: 7, cursor: "pointer" }}
                 hoverStyle={{ backgroundColor: "#FFF4D6" }}>
                 <Text style={{ fontSize: 14 * fontScale(), fontWeight: 700, color: ink, numberOfLines: 1 }}>{titleOf(item())}</Text>
                 <Text testID={`memo-preview-${item().id}`}
