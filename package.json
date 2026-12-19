@@ -10,7 +10,7 @@
     "nsh:exe": "node scripts/nsh-exe.mjs",
     "nsh:check": "node scripts/nsh.mjs check",
     "nsh:test": "node scripts/nsh.mjs test",
-    "cli:build": "cargo build --release --locked --manifest-path eggdone-core/Cargo.toml --bin eggdone-cli",
+    "cli:build": "node scripts/build-cli.mjs",
     "cargo:fast": "node scripts/nsh.mjs cargo",
     "build": "vite build",
     "build:windows": "tauri build --bundles nsis",

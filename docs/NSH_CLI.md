@@ -4,10 +4,10 @@
 
 ## 构建和试用
 
-在仓库根目录用 PowerShell 执行。以下示例使用临时目录，便于独立试用。
+在仓库根目录用 PowerShell 执行。`pnpm cli:build` 会从 Cargo 报告的实际输出位置更新 `eggdone-core/target/release/` 下的可执行文件，已有 MCP 配置可继续使用这个固定路径。以下示例使用临时目录，便于独立试用。
 
 ```powershell
-cargo build --release --locked --manifest-path eggdone-core/Cargo.toml --bin eggdone-cli
+pnpm cli:build
 $egg = (Resolve-Path .\eggdone-core\target\release\eggdone-cli.exe).Path
 $env:EGGDONE_NSH_TEST_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 & $egg help

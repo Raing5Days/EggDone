@@ -21,10 +21,11 @@ pnpm release:check
 pnpm build:windows
 ```
 
-安装包输出到：
+默认输出到 `src-tauri/target/release/bundle/nsis/`。自定义 Cargo 构建目录后，可在仓库根目录获取本机的实际输出路径。
 
-```text
-src-tauri/target/release/bundle/nsis/
+```powershell
+$target = (cargo metadata --format-version 1 --no-deps --manifest-path src-tauri/Cargo.toml | ConvertFrom-Json).target_directory
+$nsis = Join-Path $target 'release/bundle/nsis'
 ```
 
 当前安装器使用当前用户安装模式，不要求管理员权限；WebView2 缺失时会静默下载安装引导程序。安装器禁止用低版本覆盖高版本。
@@ -35,8 +36,8 @@ src-tauri/target/release/bundle/nsis/
 
 ```powershell
 .\scripts\verify-windows-installer.ps1 `
-  -BaseInstaller .\src-tauri\target\release\bundle\nsis\EggDone_0.1.0_x64-setup.exe `
-  -UpgradeInstaller .\src-tauri\target\release\bundle\nsis\EggDone_0.1.1_x64-setup.exe
+  -BaseInstaller (Join-Path $nsis 'EggDone_0.1.0_x64-setup.exe') `
+  -UpgradeInstaller (Join-Path $nsis 'EggDone_0.1.1_x64-setup.exe')
 ```
 
 脚本会验证当前用户模式的全新安装、覆盖升级、降级拦截、版本元数据和静默卸载。为避免破坏开发机上的真实安装，只要检测到 EggDone 已安装或正在运行，脚本就会停止。
