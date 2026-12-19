@@ -631,7 +631,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                           dragValue={selection() ? undefined : item().id}
                           dragPreview={selection() ? undefined : <DragPreview title={() => item().title} priority={() => item().priority} />}
                           style={{ width: 18, height: 32, borderRadius: 7, ...center, cursor: selection() ? "default" : "grab", opacity: selection() ? 0.35 : 1 }}
-                          hoverStyle={{ backgroundColor: "#FFF0C2" }} pressedStyle={{ backgroundColor: "#FFE9A8" }}>
+                          hoverStyle={{ backgroundColor: drag() ? "transparent" : "#FFF0C2" }} pressedStyle={{ backgroundColor: drag() ? "transparent" : "#FFE9A8" }}>
                           <Image src={grip} style={{ width: 16, height: 16, tintColor: "#A79880" }} />
                         </View>
                         <View testID={`toggle-${item().id}`} role="checkbox" accessibilityLabel={item().title} accessibilityState={{ checked: checked(item()) }}
