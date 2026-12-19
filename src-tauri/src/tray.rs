@@ -30,6 +30,7 @@ struct PanelStateInner {
     dialog_closed_at: Option<Instant>,
     dialog_active: bool,
     last_internal_interaction: Option<Instant>,
+    blur_generation: u64,
 }
 
 #[derive(Default)]
@@ -40,6 +41,17 @@ pub struct PanelState {
 impl PanelState {
     pub fn handle_blur(&self) -> bool {
         self.handle_blur_at(Instant::now())
+    }
+
+    pub fn begin_blur_wait(&self) -> Option<u64> {
+        self.begin_blur_wait_at(Instant::now())
+    }
+
+    pub fn is_current_blur(&self, generation: u64) -> bool {
+        self.inner
+            .lock()
+            .map(|inner| inner.blur_generation == generation)
+            .unwrap_or(false)
     }
 
     pub fn begin_dialog(&self) {
@@ -76,23 +88,37 @@ impl PanelState {
         }
     }
 
-    fn handle_blur_at(&self, now: Instant) -> bool {
-        let Ok(mut inner) = self.inner.lock() else {
-            return true;
-        };
+    fn blur_suppressed(inner: &PanelStateInner, now: Instant) -> bool {
         let dialog_grace = inner
             .dialog_closed_at
             .is_some_and(|closed_at| duration_since(now, closed_at) < DIALOG_CLOSE_GRACE);
         let interaction_grace = inner.last_internal_interaction.is_some_and(|interaction| {
             duration_since(now, interaction) < INTERNAL_INTERACTION_GRACE
         });
+        inner.dialog_active || dialog_grace || interaction_grace
+    }
 
-        if inner.dialog_active || dialog_grace || interaction_grace {
+    fn handle_blur_at(&self, now: Instant) -> bool {
+        let Ok(mut inner) = self.inner.lock() else {
+            return true;
+        };
+        if Self::blur_suppressed(&inner, now) {
             return false;
         }
-
         inner.last_blur_hide = Some(now);
         true
+    }
+
+    fn begin_blur_wait_at(&self, now: Instant) -> Option<u64> {
+        let Ok(mut inner) = self.inner.lock() else {
+            return None;
+        };
+        if Self::blur_suppressed(&inner, now) {
+            return None;
+        }
+        inner.last_blur_hide = Some(now);
+        inner.blur_generation = inner.blur_generation.wrapping_add(1);
+        Some(inner.blur_generation)
     }
 
     fn mark_tray_press_at(&self, now: Instant) {
@@ -824,6 +850,37 @@ mod tests {
         state.end_dialog_at(start + Duration::from_millis(20));
         assert!(!state.handle_blur_at(start + Duration::from_millis(200)));
         assert!(state.handle_blur_at(start + Duration::from_millis(520)));
+    }
+
+    #[test]
+    fn newer_blur_invalidates_the_earlier_delayed_hide() {
+        let state = PanelState::default();
+        let start = Instant::now();
+
+        let first = state
+            .begin_blur_wait_at(start)
+            .expect("first blur should start a delayed hide");
+        assert!(state.is_current_blur(first));
+
+        let second = state
+            .begin_blur_wait_at(start + Duration::from_millis(100))
+            .expect("second blur should start its own delayed hide");
+        assert!(!state.is_current_blur(first));
+        assert!(state.is_current_blur(second));
+    }
+
+    #[test]
+    fn suppressed_blur_does_not_start_a_delayed_hide() {
+        let state = PanelState::default();
+        let start = Instant::now();
+
+        state.mark_internal_interaction_at(start);
+        assert!(state
+            .begin_blur_wait_at(start + Duration::from_millis(100))
+            .is_none());
+        assert!(state
+            .begin_blur_wait_at(start + INTERNAL_INTERACTION_GRACE)
+            .is_some());
     }
 
     #[test]

@@ -79,9 +79,9 @@ pub fn run() {
                 }
                 WindowEvent::Focused(false) if window.label() == "main" => {
                     let panel_state = window.app_handle().state::<tray::PanelState>();
-                    if !panel_state.handle_blur() {
+                    let Some(blur_generation) = panel_state.begin_blur_wait() else {
                         return;
-                    }
+                    };
                     // Keep the process alive and treat the panel like a native tray
                     // popover. Native resize/drag loops on Windows drop window focus
                     // at the start and restore it while the loop is running; hiding
@@ -91,10 +91,11 @@ pub fn run() {
                     let app = window.app_handle().clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(300));
-                        // Revalidate interaction and dialog grace before hiding: the
-                        // queued task is stale if the user grabbed the panel again
-                        // within the delay window.
-                        if !app.state::<tray::PanelState>().handle_blur() {
+                        // Revalidate the blur generation, interaction and dialog
+                        // grace before hiding: a newer blur owns its own delay, and
+                        // queued tasks from earlier blurs are stale.
+                        let state = app.state::<tray::PanelState>();
+                        if !state.is_current_blur(blur_generation) || !state.handle_blur() {
                             return;
                         }
                         let Some(panel) = app.get_webview_window("main") else {
