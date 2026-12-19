@@ -19,7 +19,7 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 
 ## 开发
 
-需要 Node.js 20+、pnpm 10+ 和 Rust stable。Windows x64 首次运行会自动下载并校验 NSH 0.8.1 与 huacnlee cargo 到 `node_modules/.eggdone-cargo/`；其他平台需自行将对应版本的 `nsh` 和 `cargo` 加入 PATH。
+需要 Node.js 20+、pnpm 10+ 和 Rust stable。Windows x64 首次运行会自动下载并校验 NSH 0.10.1 与 huacnlee cargo 到 `node_modules/.eggdone-cargo/`；其他平台需自行将对应版本的 `nsh` 和 `cargo` 加入 PATH。
 
 ```powershell
 pnpm nsh:dev

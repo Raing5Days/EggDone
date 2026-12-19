@@ -17,8 +17,8 @@ if (windows) {
   const packages = [
     ['cargo.exe', 'huacnlee/cargo/releases/download/v0.103.0-2/cargo-0.103.0-2-x86_64-pc-windows-msvc.zip',
       '08a4ee20632364c124eba82358d3cc22d5ebe8c107050f40687987615e3f4fdf'],
-    ['nsh/bin/nsh.exe', 'longbridge/nsh/releases/download/v0.8.1/nsh-windows-x86_64.zip',
-      '8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274'],
+    ['nsh/bin/nsh.exe', 'longbridge/nsh/releases/download/v0.10.1/nsh-windows-x86_64.zip',
+      '85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896'],
   ];
   for (const [binary, url, hash] of packages) {
     if (action === 'cargo' && binary !== 'cargo.exe') continue;
