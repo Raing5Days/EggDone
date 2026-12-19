@@ -55,7 +55,7 @@ export function MemoEditor(props: MemoEditorProps) {
   const webUrl = signal("");
   const webBusy = signal(false);
   const webError = signal("");
-  const selectionTick = signal(0);  let dirty = false;
+  const selectionTick = signal(0);
   let removed = false;
   let picking = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -80,7 +80,6 @@ export function MemoEditor(props: MemoEditorProps) {
     // the final key or IME commit can land right before collapse/switch while
     // its JS change event is still in flight.
     if (content === savedContent && value === savedTitle) {
-      dirty = false;
       if (!silent) setSavedState("saved");
       return true;
     }
@@ -94,7 +93,6 @@ export function MemoEditor(props: MemoEditorProps) {
     if (ok) {
       savedContent = content;
       savedTitle = value;
-      dirty = false;
       if (!silent) {
         setSavedState("saved");
         notice.set("");
@@ -107,7 +105,6 @@ export function MemoEditor(props: MemoEditorProps) {
   }
 
   function schedule() {
-    dirty = true;
     notice.set("");
     setSavedState("saving");
     clearTimeout(timer);
