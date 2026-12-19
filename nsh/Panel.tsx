@@ -60,17 +60,19 @@ function Egg() {
   );
 }
 
-// A compact pill, not a copy of the whole row: NSH keeps anchored overlays inside the panel,
-// so a card nearly as wide as the panel would be pinned to an edge instead of following the
-// pointer. The props belong to the row itself, so changing the insertion marker mid-drag never
-// re-lays out the preview.
+// A compact pill floating above-right of the pointer, not a copy of the whole row: NSH keeps
+// anchored overlays inside the panel (a panel-wide copy would be pinned to its edge instead of
+// following the pointer), and a pill aligned with the grabbed row would cover the handle and
+// title of the row underneath. Lift it above the pointer so the target row's handle and title
+// stay visible. The props belong to the row itself, so changing the insertion marker mid-drag
+// never re-lays out the preview.
 function DragPreview(props: { title: () => string; priority: () => number }) {
   return (
-    <View testID="drag-preview" style={{ width: 190, height: 38,
-      translate: [-15, -21] as [number, number],
-      backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DF9713", borderRadius: 10, boxShadow: "0 6px 16px #50360633",
-      paddingHorizontal: 10, justifyContent: "center" }}>
-      <Text style={{ fontSize: 14 * fontScale(), color: "#392F21", numberOfLines: 1 }}>{`${props.priority() ? "! " : ""}${props.title()}`}</Text>
+    <View testID="drag-preview" style={{ width: 160, height: 32,
+      translate: [18, -44] as [number, number], rotate: "-2deg",
+      backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DF9713", borderRadius: 9, boxShadow: "0 5px 14px #50360633",
+      paddingHorizontal: 9, justifyContent: "center" }}>
+      <Text style={{ fontSize: 13 * fontScale(), color: "#392F21", numberOfLines: 1 }}>{`${props.priority() ? "! " : ""}${props.title()}`}</Text>
     </View>
   );
 }
@@ -165,11 +167,13 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     const rest = peers.filter(id => id !== state.id);
     if (peers.includes(rowId)) {
       const index = rest.indexOf(rowId);
-      const mid = height / 2;
-      // Hysteresis around the midline: once a row shows the marker, a tiny move back across
-      // its middle (hand shake, a high-rate mouse) does not flip the line to the other edge.
+      // A row's handle sits just above its geometric middle. Put the before/after boundary a
+      // little lower so hovering the handle always means "before this row", whichever side the
+      // pointer enters from, and add a narrow dead band so a resting pointer does not flip the
+      // line between the two edges of one row.
+      const mid = height / 2 + 6;
       const after = state.marker?.id === rowId
-        ? state.marker.after ? y >= mid - 6 : y >= mid + 6
+        ? state.marker.after ? y >= mid - 3 : y >= mid + 3
         : y >= mid;
       const target = after ? index + 1 : index;
       if (target !== state.target || state.marker?.id !== rowId || state.marker?.after !== after) {

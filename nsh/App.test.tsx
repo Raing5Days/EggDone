@@ -604,6 +604,34 @@ test("drag handle reorders tasks with a preview, insertion marker and persistenc
   expect(reopened.texts().indexOf("DragGamma")).toBeLessThan(reopened.texts().indexOf("DragAlpha"));
 });
 
+test("dropping on a row's handle inserts before it from either direction", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  for (const title of ["HandleAlpha", "HandleBeta", "HandleGamma"]) {
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+  }
+  const alpha = todoIdFor(app, "HandleAlpha"), beta = todoIdFor(app, "HandleBeta"), gamma = todoIdFor(app, "HandleGamma");
+
+  // From the row below: the line should sit above Gamma, not snap to its bottom half.
+  await app.dragAndHold(`drag-${alpha}`, `drag-${gamma}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.layout("drag-marker")!.y).toBeLessThan(app.layout(`todo-${gamma}`)!.y);
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.texts().indexOf("HandleAlpha") < app.texts().indexOf("HandleGamma"));
+  expect(app.texts().indexOf("HandleGamma")).toBeLessThan(app.texts().indexOf("HandleBeta"));
+
+  // From the row above: same rule when approaching Beta's handle downwards.
+  await app.dragAndHold(`drag-${alpha}`, `drag-${beta}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.layout("drag-marker")!.y).toBeLessThan(app.layout(`todo-${beta}`)!.y);
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.texts().indexOf("HandleAlpha") < app.texts().indexOf("HandleBeta"));
+  expect(app.texts().indexOf("HandleGamma")).toBeLessThan(app.texts().indexOf("HandleAlpha"));
+  app.dispose();
+});
+
 test("escape cancels a held drag and keeps the original order", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows" });
   await app.type("todo-input", "DragFirst");
