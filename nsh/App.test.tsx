@@ -632,6 +632,36 @@ test("dropping on a row's handle inserts before it from either direction", async
   app.dispose();
 });
 
+test("dropping over a target row's own controls still reorders atomically", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  for (const title of ["CtrlAlpha", "CtrlBeta", "CtrlGamma"]) {
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+  }
+  const alpha = todoIdFor(app, "CtrlAlpha"), beta = todoIdFor(app, "CtrlBeta"), gamma = todoIdFor(app, "CtrlGamma");
+
+  // Onto the pin button: the whole row must still take the drop, before Gamma.
+  await app.dragAndHold(`drag-${alpha}`, `pin-${gamma}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.layout("drag-marker")!.y).toBeLessThan(app.layout(`todo-${gamma}`)!.y);
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.texts().indexOf("CtrlAlpha") < app.texts().indexOf("CtrlGamma"));
+  expect(app.texts().indexOf("CtrlGamma")).toBeLessThan(app.texts().indexOf("CtrlBeta"));
+  expect(app.viewStyle(`todo-${alpha}`)!.effectiveOpacity).toBe(1);
+
+  // Onto the title button: same outcome, and the previous drag is fully settled first.
+  await app.dragAndHold(`drag-${beta}`, `edit-${gamma}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.layout("drag-marker")!.y).toBeLessThan(app.layout(`todo-${gamma}`)!.y);
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.texts().indexOf("CtrlBeta") < app.texts().indexOf("CtrlGamma"));
+  expect(app.texts().indexOf("CtrlAlpha")).toBeLessThan(app.texts().indexOf("CtrlBeta"));
+  expect(app.viewStyle(`todo-${beta}`)!.effectiveOpacity).toBe(1);
+  app.dispose();
+});
+
 test("escape cancels a held drag and keeps the original order", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows" });
   await app.type("todo-input", "DragFirst");

@@ -18,7 +18,7 @@ import { quickPreview } from "./QuickAdd";
 import { watchFocus, changed } from "./sync";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
-type DragState = { id: number; target: number; marker: { id: number; after: boolean } | null };
+type DragState = { id: number; peers: number[]; target: number; marker: { id: number; after: boolean } | null };
 type MemoCommand =
   | { op: "memos" }
   | { op: "memo_add"; title: string; content: string; group_uuid: string | null }
@@ -113,7 +113,6 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   let original: Todo | undefined;
   let scroll: ((index: number) => void) | undefined;
   const drag = signal<DragState | null>(null);
-  let dragSnapshot: { peers: number[] } | null = null;
   let dragLeaveTimer: ReturnType<typeof setTimeout> | undefined;
   const checked = (t: Todo) => selection()?.includes(t.id) ?? t.completed;
   const label = (t: Todo) => { clock(); return dueLabel(t); };
@@ -133,22 +132,49 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     const list = visible();
     if (!list.some(t => t.id === id)) return null;
     const peers = list.filter(t => t.pinned === todo.pinned && t.completed === todo.completed).map(t => t.id);
-    dragSnapshot = { peers };
-    return { id, target: peers.indexOf(id), marker: null };
+    return { id, peers, target: peers.indexOf(id), marker: null };
+  }
+
+  // The one atomic exit for every drag (drop, leave or cancel). It derives the final order
+  // from the session, then clears the drag visuals and commits that order in the same batch,
+  // so the panel can never keep showing a drag that is neither active nor reflected in the
+  // list. Without a commit, the same teardown simply restores the pre-drag state.
+  function finishDrag(commit: boolean) {
+    clearTimeout(dragLeaveTimer);
+    dragLeaveTimer = undefined;
+    const state = drag();
+    let ids: number[] | null = null;
+    if (commit && state) {
+      const rest = state.peers.filter(id => id !== state.id);
+      rest.splice(Math.max(0, Math.min(rest.length, state.target)), 0, state.id);
+      if (!rest.every((id, index) => id === state.peers[index])) {
+        const slots = new Set(state.peers);
+        let next = 0;
+        ids = todos().map(t => slots.has(t.id) ? rest[next++] : t.id);
+      }
+    }
+    if (!ids) {
+      drag.set(null);
+      return;
+    }
+    const order = ids;
+    LayoutAnimation.configureNext(LayoutAnimation.create(180, "easeInEaseOut"));
+    batch(() => {
+      drag.set(null);
+      dispatch({ op: "reorder", ids: order });
+    });
   }
 
   // The native drag reports a leave whenever the view under the pointer is replaced or moves.
-  // Keep the drag for a moment; any following drag-over cancels the pending reset.
+  // Keep the drag for a moment; any following drag-over cancels the pending exit.
   function dragLeave() {
     clearTimeout(dragLeaveTimer);
-    dragLeaveTimer = setTimeout(() => {
-      dragSnapshot = null;
-      drag.set(null);
-    }, 80);
+    dragLeaveTimer = setTimeout(() => finishDrag(false), 80);
   }
 
   function dragOverRow(value: unknown, rowId: number, y: number, height: number) {
     clearTimeout(dragLeaveTimer);
+    dragLeaveTimer = undefined;
     if (typeof value !== "number") return;
     let state = drag();
     if (!state || state.id !== value) {
@@ -157,11 +183,10 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
       state = started;
       drag.set(state);
     }
-    const snapshot = dragSnapshot;
-    if (!snapshot) return;
-    const peers = snapshot.peers;
+    const peers = state.peers;
     if (rowId === state.id) {
-      if (state.marker) drag.set({ ...state, marker: null });
+      const home = peers.indexOf(state.id);
+      if (state.marker || state.target !== home) drag.set({ ...state, target: home, marker: null });
       return;
     }
     const rest = peers.filter(id => id !== state.id);
@@ -177,7 +202,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
         : y >= mid;
       const target = after ? index + 1 : index;
       if (target !== state.target || state.marker?.id !== rowId || state.marker?.after !== after) {
-        drag.set({ id: state.id, target, marker: { id: rowId, after } });
+        drag.set({ ...state, target, marker: { id: rowId, after } });
       }
       return;
     }
@@ -188,38 +213,18 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     if (row < 0 || first < 0 || last < 0) return;
     if (row < first) {
       if (state.target !== 0 || state.marker?.id !== peers[0] || state.marker?.after !== false) {
-        drag.set({ id: state.id, target: 0, marker: { id: peers[0], after: false } });
+        drag.set({ ...state, target: 0, marker: { id: peers[0], after: false } });
       }
     } else if (row > last) {
       const lastId = peers[peers.length - 1];
       if (state.target !== rest.length || state.marker?.id !== lastId || state.marker?.after !== true) {
-        drag.set({ id: state.id, target: rest.length, marker: { id: lastId, after: true } });
+        drag.set({ ...state, target: rest.length, marker: { id: lastId, after: true } });
       }
     }
   }
 
   function dropDrag() {
-    clearTimeout(dragLeaveTimer);
-    const state = drag(), snapshot = dragSnapshot;
-    dragSnapshot = null;
-    if (!state || !snapshot) {
-      drag.set(null);
-      return;
-    }
-    const peers = snapshot.peers;
-    const rest = peers.filter(id => id !== state.id);
-    rest.splice(Math.max(0, Math.min(rest.length, state.target)), 0, state.id);
-    if (rest.every((id, index) => id === peers[index])) {
-      drag.set(null);
-      return;
-    }
-    LayoutAnimation.configureNext(LayoutAnimation.create(180, "easeInEaseOut"));
-    const slots = new Set(peers);
-    batch(() => {
-      drag.set(null);
-      let i = 0;
-      dispatch({ op: "reorder", ids: todos().map(t => slots.has(t.id) ? rest[i++] : t.id) });
-    });
+    finishDrag(true);
   }
 
   function request<T>(command: Command | GroupCommand): T[] | null {
@@ -623,6 +628,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                   <View style={{ paddingVertical: 3, position: "relative" }} canDrop={canDropDrag} onDragLeave={dragLeave} onDrop={dropDrag}
                     onDragOver={e => dragOverRow(e.value, item().id, e.y, e.height)}>
                     <View testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
+                      pointerEvents: drag() ? "none" : "auto",
                       borderWidth: 1, borderColor: drag()?.id === item().id ? "#DF9713" : cursor() === item().id ? "#DF9713" : item().pinned ? "#F2D587" : line,
                       borderRadius: 12, opacity: drag()?.id === item().id ? 0.45 : 1,
                       backgroundColor: selection() ? checked(item()) ? "#FFF0BF" : "#FFFFFF" : item().pinned ? "#FFF6D9" : "#FFFFFF" }}>
