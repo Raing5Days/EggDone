@@ -1,7 +1,7 @@
 import { menuState } from "./TaskMenu";
 import { List, signal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
-import type { Todo, TodoGroup } from "../src/lib/types";
+import type { Todo, TodoGroup } from "./types";
 import type { Command } from "./Panel";
 import { fontScale } from "./Settings";
 

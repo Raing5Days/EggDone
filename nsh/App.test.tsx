@@ -429,7 +429,9 @@ test("memo content helpers parse rich documents, image headers and web links", (
 test("notes create, edit, group, pin, search, delete and restore", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760,
     modules: { "eggdone-native": { "Todos.preview": async (url: string) => JSON.stringify({ title: "示例网页", description: "网页摘要内容", url }) } } });
+  expect(app.layout("progress-bar")).not.toBeNull();
   await app.press("filter-notes");
+  expect(app.layout("progress-bar")).not.toBeNull();
   expect(app.texts()).toContain("从第一篇笔记开始");
   expect(app.texts()).toContain("0 篇");
   await app.press("groups-open");

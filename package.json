@@ -1,10 +1,9 @@
 {
   "name": "eggdone",
-  "version": "1.0.7",
-  "description": "蛋定 Todo - 轻量级托盘 Todo 桌面应用",
+  "version": "1.0.8",
+  "description": "蛋定 Todo - 基于 NSH 的轻量级托盘 Todo 桌面应用",
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
     "nsh:dev": "node scripts/nsh.mjs run",
     "nsh:build": "node scripts/nsh.mjs build",
     "nsh:exe": "node scripts/nsh-exe.mjs",
@@ -12,33 +11,8 @@
     "nsh:test": "node scripts/nsh.mjs test",
     "cli:build": "node scripts/build-cli.mjs",
     "cargo:fast": "node scripts/nsh.mjs cargo",
-    "build": "vite build",
-    "build:windows": "tauri build --bundles nsis",
-    "i18n:check": "node scripts/check-i18n-catalogs.mjs && node scripts/check-i18n-hardcodes.mjs",
     "core:check": "cargo fmt --manifest-path eggdone-core/Cargo.toml -- --check && cargo test --manifest-path eggdone-core/Cargo.toml",
-    "release:check": "pnpm i18n:check && pnpm check && pnpm test && pnpm build && pnpm core:check && cd src-tauri && cargo fmt -- --check && cargo check && cargo test",
-    "test": "vitest run --exclude \"nsh/**\"",
-    "preview": "vite preview",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "tauri": "tauri"
+    "release:check": "pnpm core:check && pnpm nsh:check && pnpm nsh:test && pnpm nsh:build"
   },
-  "license": "MIT",
-  "dependencies": {
-    "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-autostart": "^2.5.1",
-    "@tauri-apps/plugin-global-shortcut": "^2.3.2"
-  },
-  "devDependencies": {
-    "@sveltejs/adapter-static": "^3.0.10",
-    "@sveltejs/kit": "^2.9.0",
-    "@sveltejs/vite-plugin-svelte": "^5.1.1",
-    "@tauri-apps/cli": "^2",
-    "@types/node": "^25.0.0",
-    "svelte": "^5.0.0",
-    "svelte-check": "^4.0.0",
-    "typescript": "~5.6.2",
-    "vite": "^6.0.3",
-    "vitest": "^4.1.8"
-  }
+  "license": "MIT"
 }

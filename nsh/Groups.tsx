@@ -1,7 +1,7 @@
 import { menuState } from "./TaskMenu";
 import { List, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
-import type { TodoGroup } from "../src/lib/types";
+import type { TodoGroup } from "./types";
 import { fontScale } from "./Settings";
 
 export type GroupCommand =

@@ -1,6 +1,6 @@
 import { cleanup, Image, Picker, signal, Text, View } from "nsh";
 import { Input, RichEditor, command, createRichEditor, link, markdown, starterKit, toggleList, toggleMark, toggleNode, toggleWrap, undo, type RichCommand, type RichNodeJSON } from "nsh/base";
-import type { Memo, TodoGroup } from "../src/lib/types";
+import type { Memo, TodoGroup } from "./types";
 import { Todos } from "eggdone-native";
 import pin from "./pin.svg";
 import trash from "./trash.svg";

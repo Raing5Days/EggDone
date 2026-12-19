@@ -17,7 +17,7 @@ const rust = resolve('nsh/.nsh/rust');
 const app = join(rust, 'windows-app');
 const examples = join(app, 'examples');
 const config = JSON.parse(readFileSync('nsh/nsh.json', 'utf8'));
-const icon = resolve('src-tauri/icons/icon.ico');
+const icon = resolve('assets/icon.ico');
 const resource = join(out, 'icon.res');
 writeFileSync(join(out, 'icon.rc'), '1 ICON "icon.ico"\n');
 copyFileSync(icon, join(out, 'icon.ico'));

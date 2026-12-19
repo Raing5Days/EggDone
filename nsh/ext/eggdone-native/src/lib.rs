@@ -8,26 +8,20 @@ mod desktop;
 mod exchange;
 mod web;
 
-// Compile the existing desktop protocol without linking the Tauri runtime.
 use eggdone_core::{db, schedule};
 #[allow(dead_code)]
-#[path = "../../../../src-tauri/src/note_attachment_sync.rs"]
 mod note_attachment_sync;
 #[allow(dead_code)]
-#[path = "../../../../src-tauri/src/note_attachments.rs"]
 mod note_attachments;
 #[allow(dead_code)]
-#[path = "../../../../src-tauri/src/note_sync.rs"]
 mod note_sync;
 #[cfg(test)]
 #[allow(dead_code)]
-#[path = "../../../../src-tauri/src/notes.rs"]
 mod notes;
-#[path = "../../../../src-tauri/src/sync.rs"]
 mod sync;
 #[allow(dead_code)]
 mod s3_sync {
-    include!("../../../../src-tauri/src/s3_sync.rs");
+    include!("s3_sync.rs");
 
     pub async fn task_etag(prepared: &PreparedManualSync) -> Result<Option<String>, String> {
         get_object_state(prepared, &prepared.object_key)
@@ -62,7 +56,7 @@ fn native(registry: &mut Registry) {
     registry.module::<Todos>();
 }
 
-/// Local tasks backed by the same SQLite schema as the Tauri desktop app.
+/// Local tasks backed by the shared `eggdone-core` schema.
 #[module]
 pub struct Todos;
 

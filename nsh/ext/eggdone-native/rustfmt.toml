@@ -1,2 +1,2 @@
-# Match the shared protocol modules compiled by the Tauri crate.
+# Match the formatting used by the shared eggdone protocol modules.
 style_edition = "2021"

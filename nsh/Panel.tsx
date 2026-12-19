@@ -5,7 +5,7 @@ import pin from "./pin.svg";
 import { DeleteTask, openMenus, taskIcon } from "./TaskMenu";
 import { Input } from "nsh/base";
 import { Todos } from "eggdone-native";
-import type { Memo, Todo, TodoGroup } from "../src/lib/types";
+import type { Memo, Todo, TodoGroup } from "./types";
 import { Groups, type GroupCommand } from "./Groups";
 import { Memos } from "./Memos";
 import { memoPreview } from "./MemoContent";
@@ -425,11 +425,9 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                 <Text style={{ color: ink, fontSize: 12 * fontScale() }}>设置</Text>
               </View>
             </View>
-            {filter() !== "notes" && (
-              <View style={{ height: 4, borderRadius: 2, backgroundColor: "#F3EAD5" }}>
-                <View style={{ height: 4, borderRadius: 2, backgroundColor: yolk, width: `${100 * done() / Math.max(1, todos().length)}%` }} />
-              </View>
-            )}
+            <View testID="progress-bar" style={{ height: 4, borderRadius: 2, backgroundColor: "#F3EAD5" }}>
+              <View style={{ height: 4, borderRadius: 2, backgroundColor: yolk, width: `${100 * done() / Math.max(1, todos().length)}%` }} />
+            </View>
             {filter() === "notes" ? (
               <View style={{ ...row, gap: 5, padding: 5, paddingLeft: 12, borderWidth: 1, borderColor: "#EACB78", borderRadius: 13, backgroundColor: "#FFFFFF" }}
                 focusWithinStyle={{ borderColor: "#E2A316" }}>

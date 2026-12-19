@@ -15,7 +15,8 @@ static TITLE_TAG: LazyLock<Regex> =
 static META_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<meta\s+[^>]*>").unwrap());
 static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<[^>]*>").unwrap());
 static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)([a-z_:][-a-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#).unwrap()
+    Regex::new(r#"(?is)([a-z_:][-a-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#)
+        .unwrap()
 });
 
 pub async fn preview(raw: &str) -> Result<String, String> {
@@ -54,7 +55,10 @@ async fn fetch(url: &Url) -> Result<String, String> {
     let request = tokio::time::timeout(Duration::from_secs(10), async {
         let mut response = client
             .get(url.clone())
-            .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1")
+            .header(
+                reqwest::header::ACCEPT,
+                "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+            )
             .send()
             .await
             .map_err(request_error)?;
@@ -160,7 +164,9 @@ fn first_meta(metas: &HashMap<String, String>, keys: &[&str]) -> Option<String> 
 fn parse_attributes(tag: &str) -> HashMap<String, String> {
     let mut attrs = HashMap::new();
     for captures in ATTRIBUTE.captures_iter(tag) {
-        let Some(name) = captures.get(1) else { continue };
+        let Some(name) = captures.get(1) else {
+            continue;
+        };
         let value = captures
             .get(2)
             .or_else(|| captures.get(3))
@@ -213,7 +219,10 @@ fn decode_entities(input: &str) -> String {
 }
 
 fn decode_entity(entity: &str) -> Option<char> {
-    if let Some(hex) = entity.strip_prefix("#x").or_else(|| entity.strip_prefix("#X")) {
+    if let Some(hex) = entity
+        .strip_prefix("#x")
+        .or_else(|| entity.strip_prefix("#X"))
+    {
         return u32::from_str_radix(hex, 16).ok().and_then(char::from_u32);
     }
     if let Some(decimal) = entity.strip_prefix('#') {
@@ -264,9 +273,8 @@ mod tests {
     fn falls_back_to_title_tag_and_truncates_long_text() {
         let title = "长".repeat(260);
         let description = "述".repeat(500);
-        let html = format!(
-            "<title>  {title}  </title><meta name='description' content='{description}'>"
-        );
+        let html =
+            format!("<title>  {title}  </title><meta name='description' content='{description}'>");
         let page = parse_page(&html);
         assert_eq!(page.title.chars().count(), MAX_TITLE_CHARS);
         assert!(page.title.ends_with('…'));

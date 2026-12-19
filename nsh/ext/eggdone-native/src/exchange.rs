@@ -119,7 +119,7 @@ fn parse(content: &str) -> Result<SyncDocument, String> {
         .ok_or("请选择 EggDone 导出的 JSON 文件")?;
     let timestamp = fields.remove("exported_at").ok_or("缺少导出时间")?;
     fields.insert("generated_at".into(), timestamp);
-    // Tauri transfer files omit device IDs. A stable fallback makes re-import idempotent.
+    // Exported desktop files may omit device IDs. A stable fallback makes re-import idempotent.
     let fallback = Uuid::nil().to_string();
     fields.entry("device_id").or_insert_with(|| json!(fallback));
     for key in ["groups", "todos"] {

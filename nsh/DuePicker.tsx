@@ -1,8 +1,8 @@
 import { menuState, taskIcon } from "./TaskMenu";
 import { computed, Image, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
-import type { RepeatEditScope, RepeatRule, Todo } from "../src/lib/types";
-import { inferReminderChoice, laterTodayReminderAt, localReminderTime, snoozeReminderAt, type ReminderChoice } from "../src/lib/utils/reminderTimes";
+import type { RepeatEditScope, RepeatRule, Todo } from "./types";
+import { inferReminderChoice, laterTodayReminderAt, localReminderTime, snoozeReminderAt, type ReminderChoice } from "./reminderTimes";
 import clock from "./clock.svg";
 
 const pad = (n: number) => String(n).padStart(2, "0");

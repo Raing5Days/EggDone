@@ -1,6 +1,6 @@
 import { signal, untracked } from "nsh";
 import { Todos } from "eggdone-native";
-import type { Memo, Todo, TodoGroup } from "../src/lib/types";
+import type { Memo, Todo, TodoGroup } from "./types";
 import { busy, changed, settings, startSync } from "./sync";
 
 export const allTodos = signal<Todo[]>([]);

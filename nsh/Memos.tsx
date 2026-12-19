@@ -1,5 +1,5 @@
 import { effect, Image, List, signal, Text, View, type JSX } from "nsh";
-import type { Memo, TodoGroup } from "../src/lib/types";
+import type { Memo, TodoGroup } from "./types";
 import pin from "./pin.svg";
 import trash from "./trash.svg";
 import { Groups, type GroupCommand } from "./Groups";

@@ -1,6 +1,6 @@
 import { computed, Text, View } from "nsh";
 import { Todos } from "eggdone-native";
-import type { Todo, TodoGroup } from "../src/lib/types";
+import type { Todo, TodoGroup } from "./types";
 import { dueLabel } from "./DuePicker";
 
 const repeat = { daily: "每天", weekly: "每周", monthly: "每月", weekdays: "工作日" };

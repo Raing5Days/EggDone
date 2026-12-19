@@ -1,6 +1,6 @@
 import { cleanup, effect, Image, signal, untracked, Text, View } from "nsh";
 import { Popover } from "nsh/base";
-import type { Todo } from "../src/lib/types";
+import type { Todo } from "./types";
 import trash from "./trash.svg";
 
 export const taskIcon = { width: 29, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center", cursor: "pointer" } as const;
