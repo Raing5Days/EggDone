@@ -1072,7 +1072,10 @@ pub(crate) fn normalize_group_uuid(
     Ok(Some(trimmed.to_string()))
 }
 
-pub(crate) fn normalize_existing_group_uuid(connection: &Connection, uuid: &str) -> Result<String, String> {
+pub(crate) fn normalize_existing_group_uuid(
+    connection: &Connection,
+    uuid: &str,
+) -> Result<String, String> {
     let uuid = normalize_group_uuid_format(uuid.trim())?;
     let exists: bool = connection
         .query_row(

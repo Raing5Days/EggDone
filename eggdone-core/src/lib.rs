@@ -403,7 +403,8 @@ mod tests {
         };
         assert_eq!(run(json!({"op":"memos"})), json!([]));
         let group = &run(json!({"op":"create_group","name":"HUST"}))[0]["uuid"];
-        let added = run(json!({"op":"memo_add","title":" 周报 ","content":"# 标题","group_uuid":group}));
+        let added =
+            run(json!({"op":"memo_add","title":" 周报 ","content":"# 标题","group_uuid":group}));
         assert_eq!(added[0]["title"], "周报");
         assert_eq!(added[0]["content"], "# 标题");
         assert_eq!(added[0]["group_uuid"], *group);
@@ -417,7 +418,11 @@ mod tests {
         assert_eq!(run(json!({"op":"memo_delete","id":id})), json!([]));
         let restored = run(json!({"op":"memo_restore","id":id}));
         assert_eq!(restored[0]["id"], *id);
-        assert!(dispatch_on(&mut connection, r#"{"op":"memo_update","id":999,"title":"x","content":""}"#).is_err());
+        assert!(dispatch_on(
+            &mut connection,
+            r#"{"op":"memo_update","id":999,"title":"x","content":""}"#
+        )
+        .is_err());
     }
 
     #[test]

@@ -194,7 +194,9 @@ fn normalize_title(title: &str) -> Result<String, String> {
 }
 
 fn normalize_content(content: &str) -> Result<String, String> {
-    if content.len() > MEMO_CONTENT_MAX_CHARS * 4 || content.chars().count() > MEMO_CONTENT_MAX_CHARS {
+    if content.len() > MEMO_CONTENT_MAX_CHARS * 4
+        || content.chars().count() > MEMO_CONTENT_MAX_CHARS
+    {
         return Err("笔记内容过长，请精简文字或减少嵌入图片".to_string());
     }
     Ok(content.to_string())
@@ -247,12 +249,17 @@ mod tests {
     #[test]
     fn create_update_pin_and_list_memos() {
         let connection = connection();
-        let first = create_memo_in_connection(&connection, "  第一篇  ", "{\"type\":\"doc\"}", None).unwrap();
+        let first =
+            create_memo_in_connection(&connection, "  第一篇  ", "{\"type\":\"doc\"}", None)
+                .unwrap();
         assert_eq!(first.title, "第一篇");
         assert_eq!(first.content, "{\"type\":\"doc\"}");
         let second = create_memo_in_connection(&connection, "", "", None).unwrap();
         let list = list_memos_from_connection(&connection).unwrap();
-        assert_eq!(list.iter().map(|m| m.id).collect::<Vec<_>>(), vec![second.id, first.id]);
+        assert_eq!(
+            list.iter().map(|m| m.id).collect::<Vec<_>>(),
+            vec![second.id, first.id]
+        );
         let updated = update_memo_in_connection(&connection, first.id, "改名", "正文").unwrap();
         assert_eq!(updated.title, "改名");
         assert_eq!(updated.content, "正文");
@@ -267,8 +274,12 @@ mod tests {
     fn delete_restore_and_move_memos() {
         let mut connection = connection();
         let group = todos::create_group_in_connection(&connection, "HUST").unwrap();
-        let group_uuid = serde_json::to_value(&group).unwrap()["uuid"].as_str().unwrap().to_string();
-        let memo = create_memo_in_connection(&connection, "笔记", "内容", Some(group_uuid.clone())).unwrap();
+        let group_uuid = serde_json::to_value(&group).unwrap()["uuid"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let memo = create_memo_in_connection(&connection, "笔记", "内容", Some(group_uuid.clone()))
+            .unwrap();
         assert_eq!(memo.group_uuid.as_deref(), Some(group_uuid.as_str()));
         delete_memo_in_connection(&connection, memo.id).unwrap();
         assert!(list_memos_from_connection(&connection).unwrap().is_empty());
@@ -278,7 +289,10 @@ mod tests {
         let moved = move_memo_in_connection(&connection, memo.id, None).unwrap();
         assert!(moved.group_uuid.is_none());
         let group = todos::create_group_in_connection(&connection, "Other").unwrap();
-        let group_uuid = serde_json::to_value(&group).unwrap()["uuid"].as_str().unwrap().to_string();
+        let group_uuid = serde_json::to_value(&group).unwrap()["uuid"]
+            .as_str()
+            .unwrap()
+            .to_string();
         move_memo_in_connection(&connection, memo.id, Some(group_uuid.clone())).unwrap();
         todos::delete_group_in_connection(&mut connection, &group_uuid).unwrap();
         let after = list_memos_from_connection(&connection).unwrap();
