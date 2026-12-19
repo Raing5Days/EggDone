@@ -1,6 +1,14 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
 import { noteParts } from "./noteLinks";
 import { dataUrl, fitImage, hostOf, imageSize, memoPreview, normalizeWebUrl, parseMemoDocument } from "./MemoContent";
+
+function todoIdFor(app: App, title: string): number {
+  for (let id = 1; id < 200; id++) {
+    const node = app.accessibility(`todo-${id}`);
+    if (node && node.name.includes(title)) return id;
+  }
+  throw new Error(`task ${title} is not on screen`);
+}
 
 test("start hidden, reopen, hide on close and reopen again", async () => {
   const bounds = { origin: { x: 42, y: 64 }, size: { width: 448, height: 528 } };
@@ -115,7 +123,7 @@ test("create, complete, reopen, delete and restore a task", async () => {
   await reopened.press("todo-add");
   const first = () => reopened.texts().indexOf("Another task") < reopened.texts().indexOf("Buy green tea");
   expect(first()).toBe(true);
-  await reopened.drag("edit-2", { y: 55 });
+  await reopened.drag("drag-2", { y: 70 });
   await reopened.waitUntil(() => !first());
   await reopened.press("batch-open");
   await reopened.press("batch-select");
@@ -561,4 +569,68 @@ test("note autosave keeps the editor session and pending local UI", async () => 
   const reopened = await open("./PanelEntry.tsx", { platform: "windows" });
   await reopened.press("filter-notes");
   expect(reopened.texts().join("|")).toContain("第一段 继续输入 最后");
+});
+
+test("drag handle reorders tasks with a preview, insertion marker and persistence", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  await app.type("todo-input", "DragAlpha");
+  await app.press("todo-add");
+  await app.type("todo-input", "DragBeta");
+  await app.press("todo-add");
+  await app.type("todo-input", "DragGamma");
+  await app.press("todo-add");
+  expect(app.texts().indexOf("DragGamma")).toBeLessThan(app.texts().indexOf("DragBeta"));
+  expect(app.texts().indexOf("DragBeta")).toBeLessThan(app.texts().indexOf("DragAlpha"));
+  const alpha = todoIdFor(app, "DragAlpha"), beta = todoIdFor(app, "DragBeta"), gamma = todoIdFor(app, "DragGamma");
+  expect(app.count(`drag-${alpha}`)).toBe(1);
+  expect(app.count(`drag-${beta}`)).toBe(1);
+  expect(app.count(`drag-${gamma}`)).toBe(1);
+
+  await app.dragAndHold(`drag-${gamma}`, { y: 70 });
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.texts().filter(title => title === "DragGamma").length).toBe(2);
+  expect(app.viewStyle(`todo-${gamma}`)!.effectiveOpacity).toBeLessThan(0.9);
+  const marker = app.layout("drag-marker")!, betaBox = app.layout(`todo-${beta}`)!;
+  expect(Math.round(marker.y)).toBe(Math.round(betaBox.y + betaBox.height));
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.texts().indexOf("DragBeta") < app.texts().indexOf("DragGamma"));
+  expect(app.texts().indexOf("DragGamma")).toBeLessThan(app.texts().indexOf("DragAlpha"));
+  expect(app.viewStyle(`todo-${gamma}`)!.effectiveOpacity).toBe(1);
+
+  app.dispose();
+  const reopened = await open("./PanelEntry.tsx", { platform: "windows" });
+  expect(reopened.texts().indexOf("DragBeta")).toBeLessThan(reopened.texts().indexOf("DragGamma"));
+  expect(reopened.texts().indexOf("DragGamma")).toBeLessThan(reopened.texts().indexOf("DragAlpha"));
+});
+
+test("escape cancels a held drag and keeps the original order", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  await app.type("todo-input", "DragFirst");
+  await app.press("todo-add");
+  await app.type("todo-input", "DragSecond");
+  await app.press("todo-add");
+  expect(app.texts().indexOf("DragSecond")).toBeLessThan(app.texts().indexOf("DragFirst"));
+  const second = todoIdFor(app, "DragSecond");
+  await app.dragAndHold(`drag-${second}`, { y: 70 });
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.viewStyle(`todo-${second}`)!.effectiveOpacity === 1);
+  expect(app.texts().indexOf("DragSecond")).toBeLessThan(app.texts().indexOf("DragFirst"));
+});
+
+test("drag stays inside its pinned group", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  await app.type("todo-input", "DragPinned");
+  await app.press("todo-add");
+  await app.type("todo-input", "DragActive");
+  await app.press("todo-add");
+  expect(app.texts().indexOf("DragActive")).toBeLessThan(app.texts().indexOf("DragPinned"));
+  const pinned = todoIdFor(app, "DragPinned"), active = todoIdFor(app, "DragActive");
+  await app.press(`pin-${pinned}`);
+  expect(app.texts().indexOf("DragPinned")).toBeLessThan(app.texts().indexOf("DragActive"));
+  await app.drag(`drag-${active}`, { y: -70 });
+  await app.wait(250);
+  expect(app.texts().indexOf("DragPinned")).toBeLessThan(app.texts().indexOf("DragActive"));
 });

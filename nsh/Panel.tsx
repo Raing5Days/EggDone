@@ -1,6 +1,7 @@
 import { TaskNote } from "./TaskNote";
-import { cleanup, keymap, createAnimatedValue, computed, effect, Image, List, signal, Text, untracked, View, type InputRef } from "nsh";
+import { batch, cleanup, keymap, computed, effect, Image, LayoutAnimation, List, signal, Text, untracked, View, type InputRef } from "nsh";
 import { DuePicker, dueLabel, isOverdue } from "./DuePicker";
+import grip from "./grip.svg";
 import pin from "./pin.svg";
 import { DeleteTask, openMenus, taskIcon } from "./TaskMenu";
 import { Input } from "nsh/base";
@@ -17,6 +18,7 @@ import { quickPreview } from "./QuickAdd";
 import { watchFocus, changed } from "./sync";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
+type DragState = { id: number; target: number; marker: { id: number; after: boolean } | null };
 type MemoCommand =
   | { op: "memos" }
   | { op: "memo_add"; title: string; content: string; group_uuid: string | null }
@@ -58,6 +60,17 @@ function Egg() {
   );
 }
 
+function DragPreview(props: { todo: () => Todo | undefined; width: () => number; height: () => number }) {
+  return (
+    <View style={{ width: props.width() || 300, height: props.height(),
+      translate: [-16, -props.height() / 2] as [number, number],
+      backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DF9713", borderRadius: 12, boxShadow: "0 8px 22px #50360633",
+      paddingHorizontal: 10, paddingVertical: 5, justifyContent: "center" }}>
+      <Text style={{ fontSize: 14 * fontScale(), color: "#392F21", numberOfLines: 1 }}>{`${props.todo()?.priority ? "! " : ""}${props.todo()?.title ?? ""}`}</Text>
+    </View>
+  );
+}
+
 export function Panel(props: { addRequest?: () => number; todayRequest?: () => number } = {}) {
 
   const draft = signal("");
@@ -93,9 +106,11 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   const narrow = signal(false);
   let original: Todo | undefined;
   let scroll: ((index: number) => void) | undefined;
-  const drag = createAnimatedValue(0);
-  const dragging = signal<number | null>(null);
+  const drag = signal<DragState | null>(null);
+  let dragSnapshot: { peers: number[] } | null = null;
+  let dragLeaveTimer: ReturnType<typeof setTimeout> | undefined;
   const heights = new Map<number, number>();
+  const cardWidth = signal(0);
   const checked = (t: Todo) => selection()?.includes(t.id) ?? t.completed;
   const label = (t: Todo) => { clock(); return dueLabel(t); };
   function toggle(t: Todo) {
@@ -103,25 +118,97 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     if (ids) selection.set(ids.includes(t.id) ? ids.filter(id => id !== t.id) : [...ids, t.id]);
     else dispatch({ op: "toggle", id: t.id, completed: !t.completed });
   }
-  function drop(t: Todo, distance: number) {
-    drag.set(0);
-    dragging.set(null);
-    const peers = visible().filter(x => x.pinned === t.pinned && x.completed === t.completed).map(x => x.id);
-    const start = peers.indexOf(t.id), direction = Math.sign(distance);
-    if (start < 0 || !direction) return;
-    let end = start, remaining = Math.abs(distance);
-    while (peers[end + direction] != null) {
-      const height = (heights.get(peers[end + direction]) ?? 48) + 6;
-      if (remaining < height / 2) break;
-      remaining -= height;
-      end += direction;
+
+  // A drag only reorders inside the dragged task's pinned/completed group. The peers are fixed
+  // when the drag starts so list re-renders mid-drag cannot change the pool being reordered.
+  const canDropDrag = (value: unknown) => typeof value === "number" && visible().some(t => t.id === value);
+
+  function beginDrag(id: number): DragState | null {
+    const todo = todos().find(t => t.id === id);
+    if (!todo) return null;
+    const list = visible();
+    if (!list.some(t => t.id === id)) return null;
+    const peers = list.filter(t => t.pinned === todo.pinned && t.completed === todo.completed).map(t => t.id);
+    dragSnapshot = { peers };
+    return { id, target: peers.indexOf(id), marker: null };
+  }
+
+  // The native drag reports a leave whenever the view under the pointer is replaced or moves.
+  // Keep the drag for a moment; any following drag-over cancels the pending reset.
+  function dragLeave() {
+    clearTimeout(dragLeaveTimer);
+    dragLeaveTimer = setTimeout(() => {
+      dragSnapshot = null;
+      drag.set(null);
+    }, 80);
+  }
+
+  function dragOverRow(value: unknown, rowId: number, y: number, height: number) {
+    clearTimeout(dragLeaveTimer);
+    if (typeof value !== "number") return;
+    let state = drag();
+    if (!state || state.id !== value) {
+      const started = beginDrag(value);
+      if (!started) return;
+      state = started;
+      drag.set(state);
     }
-    if (end === start) return;
+    const snapshot = dragSnapshot;
+    if (!snapshot) return;
+    const peers = snapshot.peers;
+    if (rowId === state.id) {
+      if (state.marker) drag.set({ ...state, marker: null });
+      return;
+    }
+    const rest = peers.filter(id => id !== state.id);
+    if (peers.includes(rowId)) {
+      const index = rest.indexOf(rowId);
+      const after = y >= height / 2;
+      const target = after ? index + 1 : index;
+      if (target !== state.target || state.marker?.id !== rowId || state.marker?.after !== after) {
+        drag.set({ id: state.id, target, marker: { id: rowId, after } });
+      }
+      return;
+    }
+    const list = visible();
+    const row = list.findIndex(t => t.id === rowId);
+    const first = list.findIndex(t => t.id === peers[0]);
+    const last = list.findIndex(t => t.id === peers[peers.length - 1]);
+    if (row < 0 || first < 0 || last < 0) return;
+    if (row < first) {
+      if (state.target !== 0 || state.marker?.id !== peers[0] || state.marker?.after !== false) {
+        drag.set({ id: state.id, target: 0, marker: { id: peers[0], after: false } });
+      }
+    } else if (row > last) {
+      const lastId = peers[peers.length - 1];
+      if (state.target !== rest.length || state.marker?.id !== lastId || state.marker?.after !== true) {
+        drag.set({ id: state.id, target: rest.length, marker: { id: lastId, after: true } });
+      }
+    }
+  }
+
+  function dropDrag() {
+    clearTimeout(dragLeaveTimer);
+    const state = drag(), snapshot = dragSnapshot;
+    dragSnapshot = null;
+    if (!state || !snapshot) {
+      drag.set(null);
+      return;
+    }
+    const peers = snapshot.peers;
+    const rest = peers.filter(id => id !== state.id);
+    rest.splice(Math.max(0, Math.min(rest.length, state.target)), 0, state.id);
+    if (rest.every((id, index) => id === peers[index])) {
+      drag.set(null);
+      return;
+    }
+    LayoutAnimation.configureNext(LayoutAnimation.create(180, "easeInEaseOut"));
     const slots = new Set(peers);
-    peers.splice(start, 1);
-    peers.splice(end, 0, t.id);
-    let i = 0;
-    dispatch({ op: "reorder", ids: todos().map(x => slots.has(x.id) ? peers[i++] : x.id) });
+    batch(() => {
+      drag.set(null);
+      let i = 0;
+      dispatch({ op: "reorder", ids: todos().map(t => slots.has(t.id) ? rest[i++] : t.id) });
+    });
   }
 
   function request<T>(command: Command | GroupCommand): T[] | null {
@@ -332,7 +419,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   }
 
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(undoTimer));
+  cleanup(() => { clearTimeout(undoTimer); clearTimeout(dragLeaveTimer); });
 
   function addMemo() {
     const title = Array.from(memoDraft().trim()).slice(0, 200).join("");
@@ -520,41 +607,57 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
               </View>
             ) : (
               <List ref={node => { scroll = index => node.scrollToIndex({ index, viewPosition: 0.5 }); }} testID="todo-list" each={visible()} keyExtractor={t => String(t.id)} estimatedItemSize={54}
-                style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
+                style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 0 }}>
                 {item => (
-                  <View onLayout={e => { heights.set(item().id, e.bounds.size.height); }} testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
-                    borderWidth: 1, borderColor: cursor() === item().id || dragging() === item().id ? "#DF9713" : item().pinned ? "#F2D587" : line, borderRadius: 12, backgroundColor: selection() ? checked(item()) ? "#FFF0BF" : "#FFFFFF" : item().pinned ? "#FFF6D9" : "#FFFFFF" }}>
-                    <View style={row}>
-                      <View testID={`toggle-${item().id}`} role="checkbox" accessibilityLabel={item().title} accessibilityState={{ checked: checked(item()) }}
-                        style={{ ...action, width: 32 }} hoverStyle={{ backgroundColor: "#FFF0C2" }}
-                        onPress={() => toggle(item())}>
-                        <View style={{ ...center, width: 18, height: 18, borderRadius: 6, borderWidth: 1.5,
-                          borderColor: checked(item()) ? yolk : "#BEB29E", backgroundColor: checked(item()) ? yolk : "#FFFFFF" }}>
-                          {checked(item()) && <Text style={{ fontSize: 12 * fontScale(), fontWeight: 800, color: ink }}>✓</Text>}
-                        </View>
-                      </View>
-                      <View testID={`edit-${item().id}`} role="button" accessibilityLabel={`编辑 ${item().title}`}
-                        style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 7, cursor: "pointer", borderRadius: 6 }}
-                        hoverStyle={{ backgroundColor: "#FFF4D6" }} pan={selection() ? undefined : { y: drag }} panActivation={{ activeOffsetY: 9 }} onPanStart={() => dragging.set(item().id)}
-                        onPanEnd={e => drop(item(), e.cancelled || selection() ? 0 : e.translation.y)} onPress={() => edit(item())}>
-                        <Text style={{ fontSize: 14 * fontScale(), numberOfLines: 2, color: item().completed ? "#90887B" : ink,
-                          textDecorationLine: item().completed ? "line-through" : "none" }}>{`${item().priority ? "! " : ""}${item().title}`}</Text>
-                        {!!label(item()) && <Text testID={`due-label-${item().id}`} style={{ fontSize: 11 * fontScale(), color: isOverdue(item()) ? "#AD392B" : muted, numberOfLines: 2 }}>{label(item())}</Text>}
-                      </View>
-                      {selection() ? <Text style={{ color: muted, fontSize: 12 }}>{item().completed ? "已完成" : "待办"}</Text> : (
+                  <View style={{ paddingVertical: 3, position: "relative" }} canDrop={canDropDrag} onDragLeave={dragLeave} onDrop={dropDrag}
+                    onDragOver={e => dragOverRow(e.value, item().id, e.y, e.height)}>
+                    <View onLayout={e => { heights.set(item().id, e.bounds.size.height); const width = e.bounds.size.width; if (width > 0 && cardWidth() !== width) cardWidth.set(width); }}
+                      testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
+                      borderWidth: 1, borderColor: drag()?.id === item().id ? "#DF9713" : cursor() === item().id ? "#DF9713" : item().pinned ? "#F2D587" : line,
+                      borderRadius: 12, opacity: drag()?.id === item().id ? 0.45 : 1,
+                      backgroundColor: selection() ? checked(item()) ? "#FFF0BF" : "#FFFFFF" : item().pinned ? "#FFF6D9" : "#FFFFFF" }}>
                       <View style={row}>
-                      <Groups compact={() => narrow() || fontScale() > 1.15} groups={groups} selected={() => item().group_uuid} taskId={item().id}
-                        dispatch={dispatchGroup} onSelect={uuid => dispatch({ op: "move", id: item().id, group_uuid: uuid })} />
-                      <DuePicker todo={item} save={(due_at, options) => dispatch({ op: "schedule", id: item().id, due_at, ...options })} />
-                      <View testID={`pin-${item().id}`} role="button" accessibilityLabel={item().pinned ? "取消置顶" : "置顶"}
-                        accessibilityState={{ pressed: item().pinned }} style={{ ...taskIcon, backgroundColor: item().pinned ? "#FFE395" : "transparent" }}
-                        hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => dispatch({ op: "pin", id: item().id, pinned: !item().pinned })}>
-                        <Image src={pin} style={{ width: 17, height: 17, tintColor: item().pinned ? "#805100" : muted }} />
+                        <View testID={`drag-${item().id}`} accessibilityLabel={`拖动排序 ${item().title}`}
+                          dragValue={selection() ? undefined : item().id}
+                          dragPreview={selection() ? undefined : <DragPreview todo={() => { const state = drag(); return state ? todos().find(t => t.id === state.id) : undefined; }} width={cardWidth} height={() => heights.get(drag()?.id ?? 0) ?? 48} />}
+                          style={{ width: 18, height: 32, borderRadius: 7, ...center, cursor: selection() ? "default" : "grab", opacity: selection() ? 0.35 : 1 }}
+                          hoverStyle={{ backgroundColor: "#FFF0C2" }} pressedStyle={{ backgroundColor: "#FFE9A8" }}>
+                          <Image src={grip} style={{ width: 16, height: 16, tintColor: "#A79880" }} />
+                        </View>
+                        <View testID={`toggle-${item().id}`} role="checkbox" accessibilityLabel={item().title} accessibilityState={{ checked: checked(item()) }}
+                          style={{ ...action, width: 32 }} hoverStyle={{ backgroundColor: "#FFF0C2" }}
+                          onPress={() => toggle(item())}>
+                          <View style={{ ...center, width: 18, height: 18, borderRadius: 6, borderWidth: 1.5,
+                            borderColor: checked(item()) ? yolk : "#BEB29E", backgroundColor: checked(item()) ? yolk : "#FFFFFF" }}>
+                            {checked(item()) && <Text style={{ fontSize: 12 * fontScale(), fontWeight: 800, color: ink }}>✓</Text>}
+                          </View>
+                        </View>
+                        <View testID={`edit-${item().id}`} role="button" accessibilityLabel={`编辑 ${item().title}`}
+                          style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 7, cursor: "pointer", borderRadius: 6 }}
+                          hoverStyle={{ backgroundColor: "#FFF4D6" }} onPress={() => edit(item())}>
+                          <Text style={{ fontSize: 14 * fontScale(), numberOfLines: 2, color: item().completed ? "#90887B" : ink,
+                            textDecorationLine: item().completed ? "line-through" : "none" }}>{`${item().priority ? "! " : ""}${item().title}`}</Text>
+                          {!!label(item()) && <Text testID={`due-label-${item().id}`} style={{ fontSize: 11 * fontScale(), color: isOverdue(item()) ? "#AD392B" : muted, numberOfLines: 2 }}>{label(item())}</Text>}
+                        </View>
+                        {selection() ? <Text style={{ color: muted, fontSize: 12 }}>{item().completed ? "已完成" : "待办"}</Text> : (
+                        <View style={row}>
+                        <Groups compact={() => narrow() || fontScale() > 1.15} groups={groups} selected={() => item().group_uuid} taskId={item().id}
+                          dispatch={dispatchGroup} onSelect={uuid => dispatch({ op: "move", id: item().id, group_uuid: uuid })} />
+                        <DuePicker todo={item} save={(due_at, options) => dispatch({ op: "schedule", id: item().id, due_at, ...options })} />
+                        <View testID={`pin-${item().id}`} role="button" accessibilityLabel={item().pinned ? "取消置顶" : "置顶"}
+                          accessibilityState={{ pressed: item().pinned }} style={{ ...taskIcon, backgroundColor: item().pinned ? "#FFE395" : "transparent" }}
+                          hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => dispatch({ op: "pin", id: item().id, pinned: !item().pinned })}>
+                          <Image src={pin} style={{ width: 17, height: 17, tintColor: item().pinned ? "#805100" : muted }} />
+                        </View>
+                        <DeleteTask todo={item} remove={remove} />
+                        </View>)}
                       </View>
-                      <DeleteTask todo={item} remove={remove} />
-                      </View>)}
+                      {!!item().note && <TaskNote id={item().id} source={item().note ?? ""} selecting={!!selection()} edit={() => edit(item())} />}
                     </View>
-                    {!!item().note && <TaskNote id={item().id} source={item().note ?? ""} selecting={!!selection()} edit={() => edit(item())} />}
+                    {drag()?.marker?.id === item().id && (
+                      <View testID="drag-marker" style={{ position: "absolute", left: 12, right: 12, height: 3, borderRadius: 2, backgroundColor: "#E2A316", pointerEvents: "none",
+                        top: drag()?.marker?.after ? undefined : 0, bottom: drag()?.marker?.after ? 0 : undefined }} />
+                    )}
                   </View>
                 )}
               </List>
