@@ -60,13 +60,17 @@ function Egg() {
   );
 }
 
-function DragPreview(props: { todo: () => Todo | undefined; width: () => number; height: () => number }) {
+// A compact pill, not a copy of the whole row: NSH keeps anchored overlays inside the panel,
+// so a card nearly as wide as the panel would be pinned to an edge instead of following the
+// pointer. The props belong to the row itself, so changing the insertion marker mid-drag never
+// re-lays out the preview.
+function DragPreview(props: { title: () => string; priority: () => number }) {
   return (
-    <View style={{ width: props.width() || 300, height: props.height(),
-      translate: [-16, -props.height() / 2] as [number, number],
-      backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DF9713", borderRadius: 12, boxShadow: "0 8px 22px #50360633",
-      paddingHorizontal: 10, paddingVertical: 5, justifyContent: "center" }}>
-      <Text style={{ fontSize: 14 * fontScale(), color: "#392F21", numberOfLines: 1 }}>{`${props.todo()?.priority ? "! " : ""}${props.todo()?.title ?? ""}`}</Text>
+    <View testID="drag-preview" style={{ width: 190, height: 38,
+      translate: [-15, -21] as [number, number],
+      backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DF9713", borderRadius: 10, boxShadow: "0 6px 16px #50360633",
+      paddingHorizontal: 10, justifyContent: "center" }}>
+      <Text style={{ fontSize: 14 * fontScale(), color: "#392F21", numberOfLines: 1 }}>{`${props.priority() ? "! " : ""}${props.title()}`}</Text>
     </View>
   );
 }
@@ -109,8 +113,6 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   const drag = signal<DragState | null>(null);
   let dragSnapshot: { peers: number[] } | null = null;
   let dragLeaveTimer: ReturnType<typeof setTimeout> | undefined;
-  const heights = new Map<number, number>();
-  const cardWidth = signal(0);
   const checked = (t: Todo) => selection()?.includes(t.id) ?? t.completed;
   const label = (t: Todo) => { clock(); return dueLabel(t); };
   function toggle(t: Todo) {
@@ -163,7 +165,12 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     const rest = peers.filter(id => id !== state.id);
     if (peers.includes(rowId)) {
       const index = rest.indexOf(rowId);
-      const after = y >= height / 2;
+      const mid = height / 2;
+      // Hysteresis around the midline: once a row shows the marker, a tiny move back across
+      // its middle (hand shake, a high-rate mouse) does not flip the line to the other edge.
+      const after = state.marker?.id === rowId
+        ? state.marker.after ? y >= mid - 6 : y >= mid + 6
+        : y >= mid;
       const target = after ? index + 1 : index;
       if (target !== state.target || state.marker?.id !== rowId || state.marker?.after !== after) {
         drag.set({ id: state.id, target, marker: { id: rowId, after } });
@@ -611,15 +618,14 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                 {item => (
                   <View style={{ paddingVertical: 3, position: "relative" }} canDrop={canDropDrag} onDragLeave={dragLeave} onDrop={dropDrag}
                     onDragOver={e => dragOverRow(e.value, item().id, e.y, e.height)}>
-                    <View onLayout={e => { heights.set(item().id, e.bounds.size.height); const width = e.bounds.size.width; if (width > 0 && cardWidth() !== width) cardWidth.set(width); }}
-                      testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
+                    <View testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
                       borderWidth: 1, borderColor: drag()?.id === item().id ? "#DF9713" : cursor() === item().id ? "#DF9713" : item().pinned ? "#F2D587" : line,
                       borderRadius: 12, opacity: drag()?.id === item().id ? 0.45 : 1,
                       backgroundColor: selection() ? checked(item()) ? "#FFF0BF" : "#FFFFFF" : item().pinned ? "#FFF6D9" : "#FFFFFF" }}>
                       <View style={row}>
                         <View testID={`drag-${item().id}`} accessibilityLabel={`拖动排序 ${item().title}`}
                           dragValue={selection() ? undefined : item().id}
-                          dragPreview={selection() ? undefined : <DragPreview todo={() => { const state = drag(); return state ? todos().find(t => t.id === state.id) : undefined; }} width={cardWidth} height={() => heights.get(drag()?.id ?? 0) ?? 48} />}
+                          dragPreview={selection() ? undefined : <DragPreview title={() => item().title} priority={() => item().priority} />}
                           style={{ width: 18, height: 32, borderRadius: 7, ...center, cursor: selection() ? "default" : "grab", opacity: selection() ? 0.35 : 1 }}
                           hoverStyle={{ backgroundColor: "#FFF0C2" }} pressedStyle={{ backgroundColor: "#FFE9A8" }}>
                           <Image src={grip} style={{ width: 16, height: 16, tintColor: "#A79880" }} />
