@@ -759,14 +759,14 @@ test("losing window focus or app activity cancels a drag without committing", as
   const alpha = todoIdFor(app, "BlurAlpha"), beta = todoIdFor(app, "BlurBeta"), gamma = todoIdFor(app, "BlurGamma");
   const order = () => ["BlurGamma", "BlurBeta", "BlurAlpha"].map(title => app.texts().indexOf(title));
   const before = order();
-  await app.dragAndHold(`drag-${gamma}`, `todo-${beta}`);
+  await app.dragAndHold(`drag-${alpha}`, `todo-${beta}`);
   await app.waitUntil(() => app.layout("drag-marker") !== null);
-  expect(app.viewStyle(`todo-${gamma}`)!.effectiveOpacity).toBeLessThan(0.9);
+  expect(app.viewStyle(`todo-${alpha}`)!.effectiveOpacity).toBeLessThan(0.9);
   await app.setLifecycle("inactive");
   await app.waitUntil(() => app.layout("drag-marker") === null);
-  await app.waitUntil(() => app.viewStyle(`todo-${gamma}`)!.effectiveOpacity === 1);
-  expect(app.viewStyle(`todo-${gamma}`)!.borderColors![0]).toBe("#ede5d6ff");
-  expect(app.viewStyle(`todo-${gamma}`)!.backgroundColor).toBe("#ffffffff");
+  await app.waitUntil(() => app.viewStyle(`todo-${alpha}`)!.effectiveOpacity === 1);
+  expect(app.viewStyle(`todo-${alpha}`)!.borderColors![0]).toBe("#ede5d6ff");
+  expect(app.viewStyle(`todo-${alpha}`)!.backgroundColor).toBe("#ffffffff");
   expect(order()).toEqual(before);
   await app.setLifecycle("active");
   await app.drop();
@@ -812,7 +812,7 @@ test("leave grace and watchdog timeout clear stale drag visuals without writing"
   app.dispose();
 });
 
-test("dropping at the source position clears visuals without a reorder write", async () => {
+test("dropping at the source position has no insertion feedback or reorder write", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows" });
   await app.type("todo-input", "HomeFirst");
   await app.press("todo-add");
@@ -820,10 +820,13 @@ test("dropping at the source position clears visuals without a reorder write", a
   await app.press("todo-add");
   expect(app.texts().indexOf("HomeSecond")).toBeLessThan(app.texts().indexOf("HomeFirst"));
   const first = todoIdFor(app, "HomeFirst"), second = todoIdFor(app, "HomeSecond");
-  await app.dragAndHold(`drag-${second}`, `todo-${first}`);
-  await app.waitUntil(() => app.layout("drag-marker") !== null);
-  expect(app.count("drag-target")).toBe(1);
-  expect(app.viewStyle(`todo-${second}`)!.effectiveOpacity).toBeLessThan(0.9);
+  const source = app.layout(`todo-${second}`)!;
+  const sourceHandle = app.layout(`drag-${second}`)!;
+  await app.dragAndHold(`drag-${second}`, { y: source.y - sourceHandle.y });
+  await app.waitUntil(() => app.viewStyle(`todo-${second}`)!.effectiveOpacity < 0.9);
+  await app.wait(80);
+  expect(app.layout("drag-marker")).toBe(null);
+  expect(app.count("drag-target")).toBe(0);
   const workBefore = app.workCounts();
   await app.drop();
   await app.waitUntil(() => app.layout("drag-marker") === null);
