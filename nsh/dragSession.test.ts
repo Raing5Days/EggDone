@@ -11,15 +11,15 @@ const visible: DragTask[] = [
 
 test("begin drag freezes peers inside the task's pinned and completed group", () => {
   const session = beginDrag(3, visible)!;
-  expect(session).toEqual({ id: 3, peers: [2, 3, 4], target: 1, marker: null });
+  expect(session).toEqual({ id: 3, peers: [2, 3, 4], target: 1, marker: null, edge: null });
   expect(beginDrag(1, visible)!.peers).toEqual([1]);
   expect(beginDrag(5, visible)!.peers).toEqual([5]);
   expect(beginDrag(99, visible)).toBe(null);
 });
 
 test("drag over places the marker with a dead band and ignores unchanged positions", () => {
-  const session = beginDrag(3, visible)!;
-  // Row 4 is the second peer after removing the dragged task, so "after 4" is target 2.
+  const session = beginDrag(2, visible)!;
+  // Row 4 is the second peer after removing the dragged task, so "before 4" and "after 4" are valid targets.
   const after = overDrag(session, 4, 40, 54, () => visible);
   expect(after.target).toBe(2);
   expect(after.marker).toEqual({ id: 4, after: true });
@@ -43,9 +43,34 @@ test("drag over maps non-peer rows to the edge of the peer group and resets at t
   expect(last.marker).toEqual({ id: 4, after: true });
   const unknown = overDrag(session, 99, 20, 54, () => visible);
   expect(unknown).toBe(session);
+  const lastAfter = overDrag(last, 5, 40, 54, () => visible);
+  expect(lastAfter).toBe(last);
+  expect(lastAfter.marker).toEqual({ id: 4, after: true });
   const overSource = overDrag(first, 3, 20, 54, () => visible);
   expect(overSource.target).toBe(1);
   expect(overSource.marker).toBe(null);
+});
+
+test("drag over hides peer and group-edge markers when the target is the original position", () => {
+  const middle = beginDrag(3, visible)!;
+  const beforePrevious = overDrag(middle, 2, 10, 54, () => visible);
+  expect(beforePrevious).toEqual({ ...middle, target: 0, marker: { id: 2, after: false }, edge: { id: 2, after: false } });
+  const noOpAfterPrevious = overDrag(beforePrevious, 2, 40, 54, () => visible);
+  expect(noOpAfterPrevious).toEqual({ ...middle, target: 1, marker: null, edge: { id: 2, after: true } });
+  expect(overDrag(noOpAfterPrevious, 2, 40, 54, () => visible)).toBe(noOpAfterPrevious);
+  expect(overDrag(noOpAfterPrevious, 2, 31, 54, () => visible)).toBe(noOpAfterPrevious);
+  const validBeforePrevious = overDrag(noOpAfterPrevious, 2, 29, 54, () => visible);
+  expect(validBeforePrevious).toEqual({ ...middle, target: 0, marker: { id: 2, after: false }, edge: { id: 2, after: false } });
+  expect(overDrag(middle, 4, 10, 54, () => visible)).toEqual({ ...middle, target: 1, marker: null, edge: { id: 4, after: false } });
+  expect(overDrag(middle, 4, 40, 54, () => visible)).toEqual({ ...middle, target: 2, marker: { id: 4, after: true }, edge: { id: 4, after: true } });
+
+  const first = beginDrag(2, visible)!;
+  expect(overDrag(first, 3, 10, 54, () => visible)).toEqual({ ...first, target: 0, marker: null, edge: { id: 3, after: false } });
+  expect(overDrag(first, 1, 20, 54, () => visible)).toEqual({ ...first, target: 0, marker: null, edge: { id: 2, after: false } });
+
+  const last = beginDrag(4, visible)!;
+  expect(overDrag(last, 3, 40, 54, () => visible)).toEqual({ ...last, target: 2, marker: null, edge: { id: 3, after: true } });
+  expect(overDrag(last, 5, 20, 54, () => visible)).toEqual({ ...last, target: 2, marker: null, edge: { id: 4, after: true } });
 });
 
 test("leave and cancel always reach the idle terminal state", () => {
@@ -63,7 +88,7 @@ test("leave and cancel always reach the idle terminal state", () => {
 test("over starts a drag only for a visible numeric value and keeps the session on bad values", () => {
   const idle = dragReducer(null, { type: "over", value: 3, rowId: 4, y: 40, height: 54, visible: () => visible });
   expect(idle.started).toBe(true);
-  expect(idle.session).toEqual({ id: 3, peers: [2, 3, 4], target: 2, marker: { id: 4, after: true } });
+  expect(idle.session).toEqual({ id: 3, peers: [2, 3, 4], target: 2, marker: { id: 4, after: true }, edge: { id: 4, after: true } });
   const again = dragReducer(idle.session, { type: "over", value: 3, rowId: 4, y: 40, height: 54, visible: () => visible });
   expect(again.started).toBe(false);
   expect(again.session).toBe(idle.session);
@@ -75,7 +100,7 @@ test("over starts a drag only for a visible numeric value and keeps the session 
 });
 
 test("commit maps moved peers back into all task slots and clears the session", () => {
-  const session: DragSession = { id: 2, peers: [2, 3, 4], target: 2, marker: { id: 4, after: true } };
+  const session: DragSession = { id: 2, peers: [2, 3, 4], target: 2, marker: { id: 4, after: true }, edge: { id: 4, after: true } };
   const moved = dragReducer(session, { type: "commit", taskIds: [1, 2, 3, 4, 5] });
   expect(moved.session).toBe(null);
   expect(moved.order).toEqual([1, 3, 4, 2, 5]);
@@ -113,6 +138,7 @@ test("continuous pointer frames keep state updates bounded", () => {
     current = next;
   }
   expect(current.marker).toEqual({ id: 4, after: true });
+  expect(current.edge).toEqual({ id: 4, after: true });
   // One update for the first side decision; the 600 frames inside the dead band add none.
   expect(updates).toBe(1);
   const reducers: number[] = [];

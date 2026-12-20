@@ -14,6 +14,7 @@ export interface DragSession {
   peers: number[];
   target: number;
   marker: DragMarker | null;
+  edge: DragMarker | null;
 }
 
 export type DragAction =
@@ -38,14 +39,24 @@ export function beginDrag(id: number, visible: readonly DragTask[]): DragSession
   const task = visible.find(t => t.id === id);
   if (!task) return null;
   const peers = visible.filter(t => t.pinned === task.pinned && t.completed === task.completed).map(t => t.id);
-  return { id, peers, target: peers.indexOf(id), marker: null };
+  return { id, peers, target: peers.indexOf(id), marker: null, edge: null };
+}
+
+function sameMarker(left: DragMarker | null, right: DragMarker | null): boolean {
+  return left?.id === right?.id && left?.after === right?.after;
+}
+
+function withDragTarget(session: DragSession, target: number, edge: DragMarker): DragSession {
+  const marker = target === session.peers.indexOf(session.id) ? null : edge;
+  if (target === session.target && sameMarker(session.marker, marker) && sameMarker(session.edge, edge)) return session;
+  return { ...session, target, marker, edge };
 }
 
 export function overDrag(session: DragSession, rowId: number, y: number, height: number, visible: () => readonly DragTask[]): DragSession {
   const peers = session.peers;
   if (rowId === session.id) {
     const home = peers.indexOf(session.id);
-    if (session.marker || session.target !== home) return { ...session, target: home, marker: null };
+    if (session.marker || session.edge || session.target !== home) return { ...session, target: home, marker: null, edge: null };
     return session;
   }
   const peerIndex = peers.indexOf(rowId);
@@ -54,34 +65,21 @@ export function overDrag(session: DragSession, rowId: number, y: number, height:
     const index = peerIndex > draggedIndex ? peerIndex - 1 : peerIndex;
     // A row's handle sits just above its geometric middle. Put the before/after boundary a
     // little lower so hovering the handle always means "before this row", whichever side the
-    // pointer enters from, and add a narrow dead band so a resting pointer does not flip the
-    // line between the two edges of one row.
+    // pointer enters from. Keep the last edge separately: no-op slots hide their marker but
+    // still need the dead band so a resting pointer does not flicker when crossing the middle.
     const mid = height / 2 + 6;
-    const after = session.marker?.id === rowId
-      ? session.marker.after ? y >= mid - 3 : y >= mid + 3
-      : y >= mid;
+    const previous = session.edge?.id === rowId ? session.edge : session.marker?.id === rowId ? session.marker : null;
+    const after = previous ? previous.after ? y >= mid - 3 : y >= mid + 3 : y >= mid;
     const target = after ? index + 1 : index;
-    if (target !== session.target || session.marker?.id !== rowId || session.marker?.after !== after) {
-      return { ...session, target, marker: { id: rowId, after } };
-    }
-    return session;
+    return withDragTarget(session, target, { id: rowId, after });
   }
   const list = visible();
   const row = list.findIndex(t => t.id === rowId);
   const first = list.findIndex(t => t.id === peers[0]);
   const last = list.findIndex(t => t.id === peers[peers.length - 1]);
   if (row < 0 || first < 0 || last < 0) return session;
-  if (row < first) {
-    if (session.target !== 0 || session.marker?.id !== peers[0] || session.marker?.after !== false) {
-      return { ...session, target: 0, marker: { id: peers[0], after: false } };
-    }
-  } else if (row > last) {
-    const lastId = peers[peers.length - 1];
-    const outside = peers.length - 1;
-    if (session.target !== outside || session.marker?.id !== lastId || session.marker?.after !== true) {
-      return { ...session, target: outside, marker: { id: lastId, after: true } };
-    }
-  }
+  if (row < first) return withDragTarget(session, 0, { id: peers[0], after: false });
+  if (row > last) return withDragTarget(session, peers.length - 1, { id: peers[peers.length - 1], after: true });
   return session;
 }
 
