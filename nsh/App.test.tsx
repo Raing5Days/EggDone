@@ -1,6 +1,7 @@
 import { expect, open, test, type App } from "nsh/test";
 import { noteParts } from "./noteLinks";
 import { dataUrl, fitImage, hostOf, imageSize, memoPreview, normalizeWebUrl, parseMemoDocument } from "./MemoContent";
+import { DRAG_WATCHDOG_MS } from "./dragSession";
 
 function todoIdFor(app: App, title: string): number {
   for (let id = 1; id < 200; id++) {
@@ -691,4 +692,309 @@ test("drag stays inside its pinned group", async () => {
   await app.drag(`drag-${active}`, { y: -70 });
   await app.wait(250);
   expect(app.texts().indexOf("DragPinned")).toBeLessThan(app.texts().indexOf("DragActive"));
+});
+
+test("reordering a scrolled list keeps its scroll offset and mounted cells", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 360 });
+  const entries: { id: number; title: string }[] = [];
+  for (let i = 0; i < 18; i++) {
+    const title = `ScrollTask${String(i).padStart(2, "0")}`;
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+    entries.push({ id: todoIdFor(app, title), title });
+  }
+  await app.scroll("todo-list", 420);
+  await app.wait(50);
+  const list = app.layout("todo-list")!;
+  const mounted = () => entries
+    .map(entry => ({ id: entry.id, box: app.layout(`todo-${entry.id}`) }))
+    .filter((row): row is { id: number; box: NonNullable<ReturnType<App["layout"]>> } => row.box !== null)
+    .sort((a, b) => a.box.y - b.box.y);
+  const before = mounted();
+  expect(before.length > 3).toBe(true);
+  const inside = before.filter(row => row.box.y >= list.y && row.box.y + row.box.height <= list.y + list.height);
+  expect(inside.length >= 2).toBe(true);
+  const source = inside[0], target = inside[1];
+  const sourceIndex = before.findIndex(row => row.id === source.id);
+  const anchorAbove = before[sourceIndex - 1], anchorBelow = before[before.indexOf(target) + 1];
+  // The list is scrolled down: the newest row is not at the viewport top and the visible
+  // row starts below the top of the list content.
+  expect(source.box.y > list.y).toBe(true);
+  expect(before[0].id).not.toBe(entries[17].id);
+  const sourceHandle = app.layout(`drag-${source.id}`)!;
+  const targetCard = app.layout(`todo-${target.id}`)!;
+  const by = {
+    x: Math.round(targetCard.x + targetCard.width / 2 - (sourceHandle.x + sourceHandle.width / 2)),
+    y: Math.round(targetCard.y + 40 - (sourceHandle.y + sourceHandle.height / 2)),
+  };
+  const workBefore = app.workCounts();
+
+  // Swap two rows inside the viewport. Rows outside the moved span (above and below) must
+  // keep their pixel positions, proving the list kept its scroll offset instead of remounting.
+  await app.dragAndHold(`drag-${source.id}`, by);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.layout("drag-marker")!.y).toBeGreaterThan(targetCard.y + targetCard.height / 2);
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => {
+    const box = app.layout(`todo-${source.id}`);
+    return box !== null && Math.abs(box.y - target.box.y) <= 1;
+  });
+  expect(Math.abs(app.layout(`todo-${target.id}`)!.y - source.box.y) <= 1).toBe(true);
+  expect(Math.abs(app.layout(`todo-${anchorAbove.id}`)!.y - anchorAbove.box.y) <= 1).toBe(true);
+  expect(Math.abs(app.layout(`todo-${anchorBelow.id}`)!.y - anchorBelow.box.y) <= 1).toBe(true);
+  const newest = app.layout(`todo-${entries[17].id}`);
+  expect(newest === null || newest.y < list.y - 10).toBe(true);
+  // A remount sends every cell through mount again; a stable reorder only recycles a few rows.
+  expect(app.workCounts().mountItems - workBefore.mountItems).toBeLessThan(400);
+  app.dispose();
+});
+
+test("losing window focus or app activity cancels a drag without committing", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  for (const title of ["BlurAlpha", "BlurBeta", "BlurGamma"]) {
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+  }
+  const alpha = todoIdFor(app, "BlurAlpha"), beta = todoIdFor(app, "BlurBeta"), gamma = todoIdFor(app, "BlurGamma");
+  const order = () => ["BlurGamma", "BlurBeta", "BlurAlpha"].map(title => app.texts().indexOf(title));
+  const before = order();
+  await app.dragAndHold(`drag-${gamma}`, `todo-${beta}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.viewStyle(`todo-${gamma}`)!.effectiveOpacity).toBeLessThan(0.9);
+  await app.setLifecycle("inactive");
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.viewStyle(`todo-${gamma}`)!.effectiveOpacity === 1);
+  expect(app.viewStyle(`todo-${gamma}`)!.borderColors![0]).toBe("#ede5d6ff");
+  expect(app.viewStyle(`todo-${gamma}`)!.backgroundColor).toBe("#ffffffff");
+  expect(order()).toEqual(before);
+  await app.setLifecycle("active");
+  await app.drop();
+  await app.wait(150);
+  expect(app.layout("drag-marker")).toBe(null);
+  expect(order()).toEqual(before);
+  expect(app.viewStyle(`todo-${alpha}`)!.effectiveOpacity).toBe(1);
+  app.dispose();
+});
+
+test("leave grace and watchdog timeout clear stale drag visuals without writing", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 560, clock: {} });
+  for (const title of ["WaitGamma", "WaitBeta", "WaitAlpha"]) {
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+  }
+  const alpha = todoIdFor(app, "WaitAlpha"), beta = todoIdFor(app, "WaitBeta"), gamma = todoIdFor(app, "WaitGamma");
+  const order = () => ["WaitGamma", "WaitBeta", "WaitAlpha"].map(title => app.texts().indexOf(title));
+  const before = order();
+
+  // The pointer crosses rows then leaves the drop area while still held: only DragLeave is
+  // delivered, and its grace timer must cancel the drag.
+  await app.dragAndHold(`drag-${alpha}`, { y: -220 });
+  await app.wait(100);
+  expect(app.layout("drag-marker")).toBe(null);
+  expect(app.viewStyle(`todo-${alpha}`)!.effectiveOpacity).toBe(1);
+  expect(order()).toEqual(before);
+  await app.drop();
+  await app.wait(50);
+  expect(order()).toEqual(before);
+
+  // A drag whose drop never arrives must still settle after the bounded watchdog.
+  await app.dragAndHold(`drag-${gamma}`, `todo-${beta}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  await app.wait(DRAG_WATCHDOG_MS + 1);
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  expect(app.viewStyle(`todo-${gamma}`)!.effectiveOpacity).toBe(1);
+  expect(app.viewStyle(`todo-${gamma}`)!.borderColors![0]).toBe("#ede5d6ff");
+  expect(order()).toEqual(before);
+  await app.drop();
+  await app.wait(50);
+  expect(order()).toEqual(before);
+  app.dispose();
+});
+
+test("dropping at the source position clears visuals without a reorder write", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows" });
+  await app.type("todo-input", "HomeFirst");
+  await app.press("todo-add");
+  await app.type("todo-input", "HomeSecond");
+  await app.press("todo-add");
+  expect(app.texts().indexOf("HomeSecond")).toBeLessThan(app.texts().indexOf("HomeFirst"));
+  const first = todoIdFor(app, "HomeFirst"), second = todoIdFor(app, "HomeSecond");
+  await app.dragAndHold(`drag-${second}`, `todo-${first}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  expect(app.count("drag-target")).toBe(1);
+  expect(app.viewStyle(`todo-${second}`)!.effectiveOpacity).toBeLessThan(0.9);
+  const workBefore = app.workCounts();
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.wait(100);
+  expect(app.count("drag-target")).toBe(0);
+  expect(app.viewStyle(`todo-${second}`)!.effectiveOpacity).toBe(1);
+  expect(app.texts().indexOf("HomeSecond")).toBeLessThan(app.texts().indexOf("HomeFirst"));
+  const delta = app.workCounts();
+  expect(delta.ops - workBefore.ops).toBeLessThan(120);
+  expect(delta.commits - workBefore.commits).toBeLessThan(3);
+  app.dispose();
+});
+
+test("drag pipeline work stays bounded across pointer frames and drop", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 700 });
+  // Earlier tests share the database and leave tasks behind; filter to a fresh group so the
+  // measured list size stays deterministic across full-suite and single-test runs.
+  await app.press("groups-open");
+  await app.type("group-input", "性能隔离组");
+  await app.press("group-create");
+  await app.press("text:性能隔离组");
+  const entries: { id: number; title: string }[] = [];
+  for (let i = 0; i < 14; i++) {
+    const title = `PerfLoop${String(i).padStart(2, "0")}`;
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+    entries.push({ id: todoIdFor(app, title), title });
+  }
+  // One row with a long wrapped note exercises measured, taller rows during the drag.
+  const noted = entries[11];
+  await app.press(`edit-${noted.id}`);
+  await app.type("edit-note", "备注".repeat(60));
+  await app.press("edit-save");
+  await app.waitFor(`todo-${noted.id}`);
+  const list = app.layout("todo-list")!;
+  const mounted = entries
+    .map(entry => ({ ...entry, box: app.layout(`todo-${entry.id}`) }))
+    .filter((row): row is { id: number; title: string; box: NonNullable<ReturnType<App["layout"]>> } =>
+      row.box !== null && row.box.y >= list.y && row.box.y + row.box.height <= list.y + list.height)
+    .sort((a, b) => a.box.y - b.box.y);
+  expect(mounted.length >= 2).toBe(true);
+  const source = mounted[0];
+  const handle = app.layout(`drag-${source.id}`)!;
+  expect(handle.y + handle.height / 2 + 240 < list.y + list.height).toBe(true);
+
+  const base = app.workCounts();
+  await app.dragAndHold(`drag-${source.id}`, { y: 240 });
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  const over = app.workCounts();
+  const overDelta = {
+    ops: over.ops - base.ops, commits: over.commits - base.commits,
+    mountItems: over.mountItems - base.mountItems, layouts: over.layouts - base.layouts,
+  };
+  // Pointer frames only move visuals; the task order stays untouched until the drop.
+  expect(app.layout(`todo-${source.id}`)!.y).toBe(source.box.y);
+  const beforeDrop = app.workCounts();
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.wait(240);
+  const settled = app.workCounts();
+  const dropDelta = {
+    ops: settled.ops - beforeDrop.ops, commits: settled.commits - beforeDrop.commits,
+    mountItems: settled.mountItems - beforeDrop.mountItems, layouts: settled.layouts - beforeDrop.layouts,
+  };
+  // The database is shared with earlier tests, so one reorder write updates every task in the
+  // store even though only this group is on screen. Keep budgets bounded for that full store.
+  expect(overDelta.ops).toBeLessThan(240);
+  expect(overDelta.commits).toBeLessThan(90);
+  expect(overDelta.mountItems).toBeLessThan(240);
+  expect(overDelta.layouts).toBeLessThan(140);
+  expect(dropDelta.ops).toBeLessThan(600);
+  expect(dropDelta.commits).toBeLessThanOrEqual(4);
+  expect(dropDelta.mountItems).toBeLessThan(140);
+  expect(app.layout(`todo-${source.id}`)!.y).toBeGreaterThan(source.box.y);
+  expect(app.count("drag-target")).toBe(0);
+  app.dispose();
+});
+
+test("drag affordance and target feedback stay clear at narrow large-font layout", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 360, height: 520, storage: { fontScale: "1.3" } });
+  for (const title of ["VisualAlpha", "VisualBeta"]) {
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+  }
+  const alpha = todoIdFor(app, "VisualAlpha"), beta = todoIdFor(app, "VisualBeta");
+  const handle = app.layout(`drag-${alpha}`)!;
+  expect(handle.width).toBe(22);
+  expect(handle.height).toBe(36);
+  expect(handle.hidden || handle.clipped).toBe(false);
+  expect(app.accessibility(`drag-${alpha}`)!.description).toBe("按住拖动调整任务顺序");
+  expect(app.count("drag-preview")).toBe(0);
+  expect(app.count("drag-target")).toBe(0);
+  expect(app.count("drag-marker")).toBe(0);
+
+  await app.dragAndHold(`drag-${alpha}`, `todo-${beta}`);
+  await app.waitUntil(() => app.layout("drag-marker") !== null);
+  const preview = app.layout("drag-preview")!;
+  expect(preview.width).toBe(168);
+  expect(preview.height).toBe(34);
+  expect(preview.hidden || preview.clipped).toBe(false);
+  expect(app.texts().filter(text => text === "VisualAlpha").length).toBe(2);
+  expect(app.viewStyle("drag-preview")!.boxShadow).toBeUndefined();
+  const shadow = app.layout("drag-preview-shadow")!;
+  expect(shadow.width).toBe(168);
+  expect(shadow.height).toBe(34);
+  expect(shadow.y).toBe(preview.y + 2);
+  expect(app.viewStyle("drag-preview-shadow")!.backgroundColor).toBe("#50360626");
+  expect(app.viewStyle("drag-preview")!.borderColors![0]).toBe("#df9713ff");
+  expect(app.count("drag-target")).toBe(1);
+  expect(app.viewStyle("drag-target")!.borderColors![0]).toBe("#e7c466ff");
+  expect(app.viewStyle("drag-target")!.backgroundColor).toBe("#ffea9a33");
+  const marker = app.layout("drag-marker")!, targetCard = app.layout(`todo-${beta}`)!;
+  expect(marker.height).toBe(4);
+  expect(marker.y).toBeLessThan(targetCard.y);
+  expect(app.viewStyle("drag-marker")!.backgroundColor).toBe("#c47b00ff");
+  expect(app.viewStyle(`todo-${alpha}`)!.effectiveOpacity).toBeLessThan(0.9);
+  expect(app.viewStyle(`todo-${alpha}`)!.borderColors![0]).toBe("#df9713ff");
+  expect(app.viewStyle(`todo-${beta}`)!.effectiveOpacity).toBe(1);
+
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-marker") === null);
+  await app.waitUntil(() => app.texts().indexOf("VisualAlpha") < app.texts().indexOf("VisualBeta"));
+  expect(app.count("drag-marker")).toBe(0);
+  expect(app.count("drag-target")).toBe(0);
+  expect(app.count("drag-preview")).toBe(0);
+  expect(app.texts().filter(text => text === "VisualAlpha").length).toBe(1);
+  expect(app.viewStyle(`todo-${alpha}`)!.effectiveOpacity).toBe(1);
+  expect(app.viewStyle(`todo-${alpha}`)!.borderColors![0]).toBe("#ede5d6ff");
+  expect(app.viewStyle(`todo-${beta}`)!.effectiveOpacity).toBe(1);
+  app.dispose();
+});
+
+test("drag preview keeps tracking the pointer across the panel bottom edge", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 420 });
+  await app.press("groups-open");
+  await app.type("group-input", "预览边缘组");
+  await app.press("group-create");
+  await app.press("text:预览边缘组");
+  for (const title of ["PreviewEdgeA", "PreviewEdgeB", "PreviewEdgeC", "PreviewEdgeD"]) {
+    await app.type("todo-input", title);
+    await app.press("todo-add");
+  }
+  const id = todoIdFor(app, "PreviewEdgeA");
+  const box = app.layout(`todo-${id}`)!, handle = app.layout(`drag-${id}`)!;
+  const order = () => ["PreviewEdgeA", "PreviewEdgeB", "PreviewEdgeC", "PreviewEdgeD"]
+    .map(title => app.texts().indexOf(title));
+  const before = order();
+  const center = handle.y + handle.height / 2;
+  // NSH flips an overlay from below to above the pointer once less than its own height
+  // remains below it. Cross that boundary while staying inside the source row: the preview
+  // must move by the pointer delta instead of jumping by its height.
+  const threshold = 420 - 34;
+  const y1 = threshold - 1, y2 = threshold + 1;
+  expect(y1 >= box.y && y2 <= box.y + box.height).toBe(true);
+  expect(Math.abs(y1 - center) > 4 && Math.abs(y2 - center) > 4).toBe(true);
+
+  await app.dragAndHold(`drag-${id}`, { y: y1 - center });
+  await app.wait(40);
+  const first = app.layout("drag-preview")!;
+  expect(first.hidden || first.clipped).toBe(false);
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-preview") === null);
+  await app.wait(80);
+
+  await app.dragAndHold(`drag-${id}`, { y: y2 - center });
+  await app.wait(40);
+  const second = app.layout("drag-preview")!;
+  expect(second.hidden || second.clipped).toBe(false);
+  expect(Math.abs((second.y - first.y) - (y2 - y1))).toBeLessThanOrEqual(1);
+  await app.drop();
+  await app.waitUntil(() => app.layout("drag-preview") === null);
+  expect(order()).toEqual(before);
+  app.dispose();
 });
