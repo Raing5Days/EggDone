@@ -61,34 +61,22 @@ function Egg() {
   );
 }
 
-// A compact pill floating above-right of the pointer, not a copy of the whole row: NSH keeps
-// anchored overlays inside the panel (a panel-wide copy would be pinned to its edge instead of
-// following the pointer), and a pill aligned with the grabbed row would cover the handle and
-// title of the row underneath. Lift it above the pointer so the target row's handle and title
-// stay visible. The props belong to the row itself, so changing the insertion marker mid-drag
-// never re-lays out the preview.
-function DragPreview(props: { title: () => string; priority: () => number }) {
-  // The core anchors the drag preview overlay at the pointer and flips its placement
-  // when the overlay's frame does not fit below the pointer. A 34px-tall card makes
-  // that flip happen near the bottom edge while our visual offset stays fixed above
-  // the pointer, jumping the card by its full height as the pointer wiggles. Keep the
-  // measured frame zero-sized so placement never flips and the card always follows
-  // the pointer with the same visual offset.
-  // Use a snapped layout offset and keep the card axis-aligned: a rotated/transformed
-  // layer is resampled at fractional subpixels on high-DPI displays and shimmers while
-  // the pointer moves even though the overlay position itself advances smoothly. The
-  // offset shadow is a plain backing shape instead of a blurred boxShadow effect, which
-  // keeps every frame a small, cheap rect redraw rather than stretching a cached shadow.
+// Keep one drag ghost in the list container instead of using NSH's anchored dragPreview overlay.
+// Windows renders that overlay in a separate popup HWND; moving the HWND and presenting its
+// swapchain are not atomic, which can flash an old frame while the pointer crosses rows.
+// The container stays stable while the virtualized List recycles cells, so only the ghost's
+// absolute position changes during a drag.
+function DragGhost(props: { title: () => string; priority: () => number; top: () => number }) {
   return (
-    <View style={{ width: 0, height: 0 }}>
-      <View testID="drag-preview-shadow" style={{ position: "absolute", left: 18, top: -42, width: 168, height: 34,
-        borderRadius: 10, backgroundColor: "#50360626" }} />
-      <View testID="drag-preview" style={{ position: "absolute", left: 18, top: -44, width: 168, height: 34,
+    <>
+      <View testID="drag-preview-shadow" style={{ position: "absolute", left: 18, top: props.top() - 42, width: 168, height: 34,
+        borderRadius: 10, backgroundColor: "#50360626", zIndex: 20, pointerEvents: "none" }} />
+      <View testID="drag-preview" style={{ position: "absolute", left: 18, top: props.top() - 44, width: 168, height: 34,
         backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DF9713", borderRadius: 10,
-        paddingHorizontal: 10, justifyContent: "center" }}>
+        paddingHorizontal: 10, justifyContent: "center", zIndex: 21, pointerEvents: "none" }}>
         <Text style={{ fontSize: 13 * fontScale(), color: "#392F21", numberOfLines: 1 }}>{`${props.priority() ? "! " : ""}${props.title()}`}</Text>
       </View>
-    </View>
+    </>
   );
 }
 
@@ -131,11 +119,20 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   const dragSource = signal<number | null>(null);
   const dragMarkerRow = signal<number | null>(null);
   const dragMarkerAfter = signal(false);
+  const dragGhostTop = signal(0);
+  const dragGhostTitle = signal("");
+  const dragGhostPriority = signal(0);
   const dragActive = computed(() => dragSource() !== null);
+  let dragScrollOffset = 0;
+  const rowHeights = new Map<number, number>();
+  const estimatedRowHeight = 54;
   let dragSession: DragSession | null = null;
   let dragSourceValue: number | null = null;
   let dragMarkerRowValue: number | null = null;
   let dragMarkerAfterValue = false;
+  let dragGhostTopValue = 0;
+  let dragGhostTitleValue = "";
+  let dragGhostPriorityValue = 0;
   let dragLeaveTimer: ReturnType<typeof setTimeout> | undefined;
   let dragReleaseTimer: ReturnType<typeof setTimeout> | undefined;
   let dragFocusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -150,22 +147,33 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     else dispatch({ op: "toggle", id: t.id, completed: !t.completed });
   }
 
-  // Native drag-over fires for every pointer frame, so the reactive surface stays split into
-  // source row, marker row and marker side. Moving between targets then only touches the two
-  // rows involved instead of invalidating every row's style or the whole list.
-  function applyDrag(next: DragSession | null) {
+  // Native drag-over fires for every pointer frame. Keep one ghost mounted in the stable list
+  // container for the whole session and only move its absolute top; changing target rows must not
+  // destroy and recreate the ghost component on every crossing.
+  function applyDrag(next: DragSession | null, ghostTop = next ? dragGhostTopValue : 0) {
     dragSession = next;
     const source = next?.id ?? null;
     const marker = next?.marker ?? null;
     const row = marker?.id ?? null;
     const after = marker?.after ?? false;
-    if (dragSourceValue === source && dragMarkerRowValue === row && dragMarkerAfterValue === after) return;
-    // The marker row and its before/after side must land in one commit; otherwise crossing
-    // into another row can briefly draw the insertion line on the wrong edge of that row.
+    const changed = dragSourceValue !== source || dragMarkerRowValue !== row || dragMarkerAfterValue !== after
+      || dragGhostTopValue !== ghostTop;
+    if (!changed) return;
+    // The marker and ghost coordinate land in one commit, so crossing into another row cannot
+    // briefly draw mixed feedback. The title and priority are snapshotted only when a drag starts.
     batch(() => {
-      if (dragSourceValue !== source) { dragSourceValue = source; dragSource.set(source); }
+      if (dragSourceValue !== source) {
+        const sourceTodo = source === null ? undefined : visible().find(todo => todo.id === source);
+        dragSourceValue = source;
+        dragSource.set(source);
+        dragGhostTitleValue = sourceTodo?.title ?? "";
+        dragGhostPriorityValue = sourceTodo?.priority ?? 0;
+        dragGhostTitle.set(dragGhostTitleValue);
+        dragGhostPriority.set(dragGhostPriorityValue);
+      }
       if (dragMarkerRowValue !== row) { dragMarkerRowValue = row; dragMarkerRow.set(row); }
       if (dragMarkerAfterValue !== after) { dragMarkerAfterValue = after; dragMarkerAfter.set(after); }
+      if (dragGhostTopValue !== ghostTop) { dragGhostTopValue = ghostTop; dragGhostTop.set(ghostTop); }
     });
   }
 
@@ -185,7 +193,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     dragOverRowId = null;
     const active = dragSession;
     if (!active) {
-      applyDrag(null);
+      applyDrag(null, 0);
       return;
     }
     const result = dragReducer(active, commit ? { type: "commit", taskIds: todos().map(t => t.id) } : { type: "cancel" });
@@ -247,7 +255,17 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     clearTimeout(dragReleaseTimer);
     dragReleaseTimer = undefined;
     dragOverRowId = rowId;
-    if (result.session !== previous) applyDrag(result.session);
+    // NSH recycles list cells, so onLayout.origin.y is cell-local (usually zero), not content-
+    // global. Reconstruct the pointer's list-content y from row order and measured heights, then
+    // subtract the current scroll offset for the fixed overlay outside the recycled cells.
+    const current = visible();
+    const targetIndex = current.findIndex(todo => todo.id === rowId);
+    if (targetIndex >= 0) {
+      const topOf = (index: number) => current.slice(0, index).reduce((top, todo) => top + (rowHeights.get(todo.id) ?? estimatedRowHeight), 0);
+      applyDrag(result.session, Math.round(topOf(targetIndex) - dragScrollOffset + y));
+    } else {
+      applyDrag(result.session);
+    }
     if (result.started) {
       clearTimeout(dragWatchdogTimer);
       dragWatchdogTimer = setTimeout(() => { dragWatchdogTimer = undefined; finishDrag(false); }, DRAG_WATCHDOG_MS);
@@ -666,9 +684,11 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
             ) : (
               <View style={{ flex: 1, minHeight: 0, position: "relative", cursor: dragActive() ? "grabbing" : undefined }}>
                 <List ref={node => { scroll = index => node.scrollToIndex({ index, viewPosition: 0.5 }); }} testID="todo-list" each={visible()} keyExtractor={t => String(t.id)} estimatedItemSize={54}
+                  onScroll={e => { dragScrollOffset = e.offset.y; }}
                   style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 0 }}>
                   {item => (
                     <View style={{ paddingVertical: 3, position: "relative" }} canDrop={canDropDrag} onDragLeave={() => dragLeave(item().id)} onDrop={dropDrag}
+                      onLayout={e => rowHeights.set(item().id, e.bounds.size.height)}
                       onDragOver={e => dragOverRow(e.value, item().id, e.y, e.height)}>
                       <View testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
                         pointerEvents: dragActive() ? "none" : "auto",
@@ -678,7 +698,6 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                         <View style={row}>
                           <View testID={`drag-${item().id}`} accessibilityLabel={`拖动排序 ${item().title}`} accessibilityDescription="按住拖动调整任务顺序"
                             dragValue={selection() ? undefined : item().id}
-                            dragPreview={selection() ? undefined : <DragPreview title={() => item().title} priority={() => item().priority} />}
                             style={{ width: 22, height: 36, borderRadius: 8, ...center,
                               cursor: selection() ? "default" : dragSource() === item().id ? "grabbing" : "grab", opacity: selection() ? 0.35 : 1 }}
                             hoverStyle={{ backgroundColor: dragActive() ? "transparent" : "#FFF0C2" }} pressedStyle={{ backgroundColor: dragActive() ? "transparent" : "#FFE9A8" }}>
@@ -725,6 +744,9 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                     </View>
                   )}
                 </List>
+                {dragSource() !== null && (
+                  <DragGhost title={dragGhostTitle} priority={dragGhostPriority} top={dragGhostTop} />
+                )}
                 {visible().length === 0 && (
                   <View testID="todo-empty" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...center, gap: 10, paddingBottom: 32, backgroundColor: "#FFFBF2" }}>
                     <Egg />
