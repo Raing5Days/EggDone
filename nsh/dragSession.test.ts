@@ -51,6 +51,50 @@ test("drag over maps non-peer rows to the edge of the peer group and resets at t
   expect(overSource.marker).toBe(null);
 });
 
+test("adjacent rows keep one visual anchor while describing the same insertion slot", () => {
+  const session = beginDrag(2, visible)!;
+  const afterThird = overDrag(session, 3, 40, 54, () => visible);
+  expect(afterThird.target).toBe(1);
+  expect(afterThird.marker).toEqual({ id: 3, after: true });
+  const beforeFourth = overDrag(afterThird, 4, 10, 54, () => visible);
+  expect(beforeFourth.target).toBe(1);
+  expect(beforeFourth.marker).toBe(afterThird.marker);
+  expect(beforeFourth.edge).toEqual({ id: 4, after: false });
+  // Repeated seam crossings do not change the rendered marker or insertion slot.
+  const afterThirdAgain = overDrag(beforeFourth, 3, 40, 54, () => visible);
+  expect(afterThirdAgain.target).toBe(1);
+  expect(afterThirdAgain.marker).toBe(afterThird.marker);
+  expect(afterThirdAgain.edge).toEqual({ id: 3, after: true });
+  expect(afterThirdAgain).not.toBe(beforeFourth);
+  const moved = overDrag(beforeFourth, 4, 40, 54, () => visible);
+  expect(moved.target).toBe(2);
+  expect(moved.marker).toEqual({ id: 4, after: true });
+});
+
+test("marker stability also holds when crossing upward and through the no-op slot", () => {
+  const upward = beginDrag(4, visible)!;
+  const beforeThird = overDrag(upward, 3, 10, 54, () => visible);
+  expect(beforeThird).toEqual({ ...upward, target: 1, marker: { id: 3, after: false }, edge: { id: 3, after: false } });
+  const afterSecond = overDrag(beforeThird, 2, 40, 54, () => visible);
+  expect(afterSecond.target).toBe(1);
+  expect(afterSecond.marker).toBe(beforeThird.marker);
+  expect(afterSecond.edge).toEqual({ id: 2, after: true });
+  const beforeSecond = overDrag(afterSecond, 2, 29, 54, () => visible);
+  expect(beforeSecond.target).toBe(0);
+  expect(beforeSecond.marker).toEqual({ id: 2, after: false });
+
+  const noOp = beginDrag(3, visible)!;
+  const noOpAfterSecond = overDrag(noOp, 2, 40, 54, () => visible);
+  expect(noOpAfterSecond.marker).toBe(null);
+  const noOpBeforeFourth = overDrag(noOpAfterSecond, 4, 10, 54, () => visible);
+  expect(noOpBeforeFourth.target).toBe(1);
+  expect(noOpBeforeFourth.marker).toBe(null);
+  expect(noOpBeforeFourth.edge).toEqual({ id: 4, after: false });
+  const validAfterFourth = overDrag(noOpBeforeFourth, 4, 40, 54, () => visible);
+  expect(validAfterFourth.target).toBe(2);
+  expect(validAfterFourth.marker).toEqual({ id: 4, after: true });
+});
+
 test("drag over hides peer and group-edge markers when the target is the original position", () => {
   const middle = beginDrag(3, visible)!;
   const beforePrevious = overDrag(middle, 2, 10, 54, () => visible);

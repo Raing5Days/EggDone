@@ -140,6 +140,8 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   let dragReleaseTimer: ReturnType<typeof setTimeout> | undefined;
   let dragFocusTimer: ReturnType<typeof setTimeout> | undefined;
   let dragWatchdogTimer: ReturnType<typeof setTimeout> | undefined;
+  let dragOverRowId: number | null = null;
+  let dragLeaveGeneration = 0;
   const checked = (t: Todo) => selection()?.includes(t.id) ?? t.completed;
   const label = (t: Todo) => { clock(); return dueLabel(t); };
   function toggle(t: Todo) {
@@ -172,6 +174,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     clearTimeout(dragReleaseTimer); dragReleaseTimer = undefined;
     clearTimeout(dragFocusTimer); dragFocusTimer = undefined;
     clearTimeout(dragWatchdogTimer); dragWatchdogTimer = undefined;
+    dragLeaveGeneration++;
   }
 
   // Every drag exit funnels through here: drop, leave grace, pointer release fallback, window
@@ -179,6 +182,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   // visual teardown stay in one batch, and ordering writes happen only on a real move.
   function finishDrag(commit: boolean) {
     clearDragTimers();
+    dragOverRowId = null;
     const active = dragSession;
     if (!active) {
       applyDrag(null);
@@ -206,17 +210,21 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   }
 
   // The native drag reports a leave whenever the view under the pointer is replaced or moves.
-  // Keep the drag for a moment; any following drag-over cancels the pending exit, and a drop
-  // that arrives within the grace still commits because finishDrag clears this timer.
-  function dragLeave() {
-    if (!dragSession) return;
+  // Keep the drag for a moment, but only the currently hovered row may arm the exit. This
+  // ignores a stale leave from the previous row when the pointer has already crossed over.
+  function dragLeave(rowId: number) {
+    if (!dragSession || dragOverRowId !== rowId) return;
     clearTimeout(dragLeaveTimer);
-    dragLeaveTimer = setTimeout(() => { dragLeaveTimer = undefined; finishDrag(false); }, DRAG_LEAVE_GRACE_MS);
+    const generation = ++dragLeaveGeneration;
+    dragLeaveTimer = setTimeout(() => {
+      dragLeaveTimer = undefined;
+      if (generation !== dragLeaveGeneration || dragOverRowId !== rowId || !dragSession) return;
+      finishDrag(false);
+    }, DRAG_LEAVE_GRACE_MS);
   }
 
-  // A release or a move with no button held means the drag already ended. Wait briefly for a
-  // native drop that may follow the release; if none comes, cancel instead of leaving the
-  // source row faded and the marker behind.
+  // A release means the drag already ended. Wait briefly for a native drop that may follow
+  // the release; if none comes, cancel instead of leaving the source row faded and the marker behind.
   function dragPointerReleased() {
     if (!dragSession || dragReleaseTimer !== undefined) return;
     dragReleaseTimer = setTimeout(() => { dragReleaseTimer = undefined; finishDrag(false); }, DRAG_RELEASE_GRACE_MS);
@@ -227,15 +235,20 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   const canDropDrag = (value: unknown) => typeof value === "number" && visible().some(t => t.id === value);
 
   function dragOverRow(value: unknown, rowId: number, y: number, height: number) {
-    clearTimeout(dragLeaveTimer);
-    dragLeaveTimer = undefined;
-    if (typeof value !== "number") return;
+    if (typeof value !== "number" || !canDropDrag(value)) return;
     const previous = dragSession;
     const result = dragReducer(previous, { type: "over", value, rowId, y, height, visible: () => visible() });
+    // Do not let an invalid native payload cancel the current leave/release fallback or move
+    // the active-row guard. Only an accepted drag session represents a real over event.
+    if (!result.session) return;
+    clearTimeout(dragLeaveTimer);
+    dragLeaveTimer = undefined;
+    dragLeaveGeneration++;
+    clearTimeout(dragReleaseTimer);
+    dragReleaseTimer = undefined;
+    dragOverRowId = rowId;
     if (result.session !== previous) applyDrag(result.session);
     if (result.started) {
-      clearTimeout(dragReleaseTimer);
-      dragReleaseTimer = undefined;
       clearTimeout(dragWatchdogTimer);
       dragWatchdogTimer = setTimeout(() => { dragWatchdogTimer = undefined; finishDrag(false); }, DRAG_WATCHDOG_MS);
     }
@@ -541,8 +554,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
 
   return (
     <View style={{ flex: 1, backgroundColor: "#FFFBF2" }}
-      onMouseUp={e => { if (e.button === "left") dragPointerReleased(); }}
-      onMouseMove={e => { if (dragSession && e.pressedButton === null) dragPointerReleased(); }}>
+      onMouseUp={e => { if (e.button === "left") dragPointerReleased(); }}>
       {page() === "settings" ? <Settings onClose={() => page.set("tasks")} /> : (
         <View style={{ flex: 1, padding: 14, gap: 8 }}>
           <View testID="todo-panel" onLayout={e => narrow.set(e.bounds.size.width < 350)} style={{ flex: 1, gap: 8 }}>
@@ -656,7 +668,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                 <List ref={node => { scroll = index => node.scrollToIndex({ index, viewPosition: 0.5 }); }} testID="todo-list" each={visible()} keyExtractor={t => String(t.id)} estimatedItemSize={54}
                   style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 0 }}>
                   {item => (
-                    <View style={{ paddingVertical: 3, position: "relative" }} canDrop={canDropDrag} onDragLeave={dragLeave} onDrop={dropDrag}
+                    <View style={{ paddingVertical: 3, position: "relative" }} canDrop={canDropDrag} onDragLeave={() => dragLeave(item().id)} onDrop={dropDrag}
                       onDragOver={e => dragOverRow(e.value, item().id, e.y, e.height)}>
                       <View testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
                         pointerEvents: dragActive() ? "none" : "auto",

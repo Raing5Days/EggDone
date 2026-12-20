@@ -48,7 +48,15 @@ function sameMarker(left: DragMarker | null, right: DragMarker | null): boolean 
 
 function withDragTarget(session: DragSession, target: number, edge: DragMarker): DragSession {
   const marker = target === session.peers.indexOf(session.id) ? null : edge;
-  if (target === session.target && sameMarker(session.marker, marker) && sameMarker(session.edge, edge)) return session;
+  // Adjacent rows can describe the same insertion slot from opposite sides. Keep the first
+  // visual anchor while crossing that seam; otherwise the marker and target highlight are
+  // destroyed and recreated on alternating native drag-over frames even though the order did
+  // not change. Still retain the latest edge for the next row's dead-band decision.
+  if (target === session.target) {
+    if (sameMarker(session.edge, edge)) return session;
+    return { ...session, edge, marker: session.marker };
+  }
+  if (sameMarker(session.marker, marker) && sameMarker(session.edge, edge)) return session;
   return { ...session, target, marker, edge };
 }
 
