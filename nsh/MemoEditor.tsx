@@ -1,22 +1,18 @@
-import { cleanup, Image, Picker, signal, Text, View } from "nsh";
-import { Input, RichEditor, command, createRichEditor, link, markdown, starterKit, toggleList, toggleMark, toggleNode, toggleWrap, undo, type RichCommand, type RichNodeJSON } from "nsh/base";
+import { cleanup, Image, signal, Text, View } from "nsh";
+import { Input, RichEditor, command, createRichEditor, link, markdown, starterKit, type RichNodeJSON } from "nsh/base";
 import type { Memo, TodoGroup } from "./types";
-import { Todos } from "eggdone-native";
 import pin from "./pin.svg";
 import trash from "./trash.svg";
 import { Groups, type GroupCommand } from "./Groups";
-import { pickingFile } from "./DataSettings";
 import { fontScale } from "./Settings";
 import { taskIcon } from "./TaskMenu";
 import {
-  dataUrl, fitImage, hostOf, imageSize, normalizeWebUrl, parseMemoDocument, type ImageDimensions,
+  dataUrl, fitImage, imageSize, parseMemoDocument, type ImageDimensions,
 } from "./MemoContent";
 
 const ink = "#392F21";
 const muted = "#796F60";
 const row = { flexDirection: "row", alignItems: "center", gap: 4 } as const;
-const action = { alignItems: "center", justifyContent: "center", height: 28, borderRadius: 8, paddingHorizontal: 7, cursor: "pointer" } as const;
-const toolBase = { flex: 1, alignItems: "center", justifyContent: "center", height: 30, borderRadius: 7, cursor: "pointer" } as const;
 
 type SaveStatus = "saved" | "saving" | "error";
 
@@ -51,13 +47,7 @@ export function MemoEditor(props: MemoEditorProps) {
   const pinnedState = signal(initial.pinned);
   const status = signal<SaveStatus>("saved");
   const notice = signal("");
-  const webOpen = signal(false);
-  const webUrl = signal("");
-  const webBusy = signal(false);
-  const webError = signal("");
-  const selectionTick = signal(0);
   let removed = false;
-  let picking = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let savedContent = session.isEmpty ? "" : JSON.stringify(session.getJSON());
   let savedTitle = Array.from(initial.title.trim()).slice(0, 200).join("");
@@ -132,48 +122,6 @@ export function MemoEditor(props: MemoEditorProps) {
     try { session.focus(); } catch { /* view already gone */ }
   }
 
-  function run(command: RichCommand) {
-    try {
-      const applied = session.run(command);
-      selectionTick.update(n => n + 1);
-      if (applied) schedule();
-      focusEditor();
-      return applied;
-    } catch {
-      notice.set("这个格式暂时无法应用");
-      return false;
-    }
-  }
-
-  function runFormat(command: RichCommand) {
-    clearNotice();
-    run(command);
-  }
-
-  function clearNotice() {
-    if (notice() !== "") notice.set("");
-  }
-
-  function active(name: string, attrs?: Record<string, unknown>) {
-    try {
-      selectionTick();
-      return session.isActive(name, attrs);
-    } catch {
-      return false;
-    }
-  }
-
-  function formatTool(testId: string, glyph: string, label: string, command: RichCommand, isActive: () => boolean) {
-    return (
-      <View testID={testId} role="button" accessibilityLabel={label} accessibilityState={{ pressed: isActive() }}
-        onPress={() => runFormat(command)}
-        style={{ ...toolBase, backgroundColor: isActive() ? "#FFE08F" : "transparent" }}
-        hoverStyle={{ backgroundColor: "#FFF0C9" }}>
-        <Text style={{ fontSize: 12 * fontScale(), color: isActive() ? ink : "#615546", fontWeight: isActive() ? 700 : 500, numberOfLines: 1 }}>{glyph}</Text>
-      </View>
-    );
-  }
-
   function insertImageNode(bytes: Uint8Array, mime: string, name: string, size: ImageDimensions | null) {
     const dims = size ? fitImage(size.width, size.height) : fitImage(320, 240);
     const node = {
@@ -196,36 +144,11 @@ export function MemoEditor(props: MemoEditorProps) {
     return ok;
   }
 
-  async function pickImage() {
-    if (picking) return;
-    picking = true;
-    pickingFile.set(true);
-    clearNotice();
-    try {
-      const picked = await Picker.pickImages({ multiple: false, maxDimension: 480, format: "compatible" });
-      if (!picked || picked.length === 0) return;
-      const image = picked[0];
-      const bytes = await image.file.bytes();
-      const mime = image.file.type || "image/png";
-      const reported = image.size && image.size.width > 0 && image.size.height > 0
-        ? { width: image.size.width, height: image.size.height }
-        : null;
-      const size = reported ?? imageSize(bytes, mime);
-      insertImageNode(bytes, mime, image.file.name, size);
-    } catch {
-      notice.set("无法读取图片，请重试");
-    } finally {
-      pickingFile.set(false);
-      picking = false;
-      focusEditor();
-    }
-  }
-
   function pasteFiles(paste: {
     files: { name: string; mime: string; data: Uint8Array }[];
     tooLarge: { name: string; mime: string; size: number }[];
   }) {
-    clearNotice();
+    notice.set("");
     let inserted = 0;
     for (const file of paste.files) {
       if (!file.mime || !file.mime.startsWith("image/")) continue;
@@ -236,75 +159,6 @@ export function MemoEditor(props: MemoEditorProps) {
       notice.set("图片过大（超过 4 MB），未插入");
     } else if (inserted === 0 && paste.files && paste.files.length > 0) {
       notice.set("只支持粘贴图片");
-    }
-  }
-
-  function toggleWeb() {
-    const open = !webOpen();
-    webOpen.set(open);
-    webError.set("");
-    if (!open) focusEditor();
-  }
-
-  function webErrorMessage(error: unknown) {
-    const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-    const cleaned = raw.replace(/^Error:\s*/i, "")
-      .replace(/^.*?(?:Todos\.preview|eggdone-native)[^:]*:\s*/i, "")
-      .replace(/^TypeError:\s*/i, "")
-      .trim();
-    return cleaned || "网页解析失败，请检查链接或网络";
-  }
-
-  async function parseWeb() {
-    if (webBusy()) return;
-    const normalized = normalizeWebUrl(webUrl());
-    if (!normalized) {
-      webError.set("请输入 http 或 https 开头的网页链接");
-      return;
-    }
-    webBusy.set(true);
-    webError.set("");
-    try {
-      const raw = await Todos.preview(normalized);
-      let page: { title?: unknown; description?: unknown; url?: unknown };
-      try {
-        page = JSON.parse(raw) as typeof page;
-      } catch {
-        throw new Error("网页解析结果格式有误");
-      }
-      const finalUrl = normalizeWebUrl(typeof page.url === "string" ? page.url : normalized) ?? normalized;
-      const pageTitle = typeof page.title === "string" ? page.title.trim() : "";
-      const pageDescription = typeof page.description === "string" ? page.description.trim() : "";
-      const label = pageTitle || hostOf(finalUrl) || finalUrl;
-      const nodes = [
-        {
-          type: "blockquote",
-          content: [
-            {
-              type: "paragraph",
-              content: [{ type: "text", text: label, marks: [{ type: "link", attrs: { href: finalUrl } }] }],
-            },
-            ...(pageDescription
-              ? [{ type: "paragraph", content: [{ type: "text", text: pageDescription }] }]
-              : []),
-          ],
-        },
-        { type: "paragraph" },
-      ];
-      const ok = session.insertContent(nodes as unknown as RichNodeJSON[], "json");
-      if (!ok) {
-        webError.set("无法把网页内容插入笔记，请重试");
-        return;
-      }
-      webUrl.set("");
-      webOpen.set(false);
-      webError.set("");
-      schedule();
-      focusEditor();
-    } catch (error) {
-      webError.set(webErrorMessage(error));
-    } finally {
-      webBusy.set(false);
     }
   }
 
@@ -366,51 +220,6 @@ export function MemoEditor(props: MemoEditorProps) {
           <Text style={{ fontSize: 11 * fontScale(), color: muted, fontWeight: 600 }}>收起</Text>
         </View>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, padding: 3, borderRadius: 10, backgroundColor: "#F7F1E2" }}>
-        {formatTool("memo-bold", "粗", "粗体", toggleMark("bold"), () => active("bold"))}
-        {formatTool("memo-italic", "斜", "斜体", toggleMark("italic"), () => active("italic"))}
-        {formatTool("memo-heading", "标", "标题", toggleNode("heading", "paragraph", { level: 2 }), () => active("heading", { level: 2 }))}
-        {formatTool("memo-bullet", "•", "列表", toggleList("bulletList", "listItem"), () => active("bulletList"))}
-        {formatTool("memo-ordered", "1.", "编号", toggleList("orderedList", "listItem"), () => active("orderedList"))}
-        {formatTool("memo-quote", "引", "引用", toggleWrap("blockquote"), () => active("blockquote"))}
-        {formatTool("memo-code", "码", "代码", toggleNode("codeBlock", "paragraph"), () => active("codeBlock"))}
-        <View style={{ width: 1, height: 15, marginHorizontal: 1, backgroundColor: "#E5D7BB" }} />
-        <View testID="memo-undo" role="button" accessibilityLabel="撤销"
-          onPress={() => { clearNotice(); run(undo()); }}
-          style={toolBase} hoverStyle={{ backgroundColor: "#FFF0C9" }}>
-          <Text style={{ fontSize: 12 * fontScale(), color: muted, numberOfLines: 1 }}>撤</Text>
-        </View>
-        <View testID="memo-image" role="button" accessibilityLabel="插入图片"
-          onPress={pickImage}
-          style={toolBase} hoverStyle={{ backgroundColor: "#FFF0C9" }}>
-          <Text style={{ fontSize: 12 * fontScale(), color: "#615546", numberOfLines: 1 }}>图</Text>
-        </View>
-        <View testID="memo-web" role="button" accessibilityLabel="解析网页"
-          onPress={toggleWeb}
-          style={{ ...toolBase, backgroundColor: webOpen() ? "#FFE08F" : "transparent" }} hoverStyle={{ backgroundColor: "#FFF0C9" }}>
-          <Text style={{ fontSize: 12 * fontScale(), color: ink, fontWeight: webOpen() ? 700 : 500, numberOfLines: 1 }}>网</Text>
-        </View>
-      </View>
-      {webOpen() && (
-        <View style={{ ...row, gap: 4, backgroundColor: "#F7F1E2", borderRadius: 9, paddingHorizontal: 6, paddingVertical: 4 }}>
-          <Input testID="memo-web-url" autoFocus value={webUrl()} placeholder="粘贴网页链接，解析标题和摘要"
-            style={{ flex: 1, minWidth: 0, height: 30, color: ink, fontSize: 12 * fontScale(), placeholderColor: "#968B79" }}
-            onChange={e => { webUrl.set(e.value); webError.set(""); }} onSubmit={parseWeb} />
-          <View testID="memo-web-go" role="button" accessibilityLabel="解析网页链接"
-            accessibilityState={{ disabled: webBusy() }} onPress={parseWeb}
-            style={{ ...action, height: 28, paddingHorizontal: 9, backgroundColor: "#FFCA42", opacity: webBusy() ? 0.5 : 1 }}>
-            <Text style={{ fontSize: 12 * fontScale(), color: ink, fontWeight: 700 }}>{webBusy() ? "解析中…" : "解析"}</Text>
-          </View>
-          <View testID="memo-web-cancel" role="button" accessibilityLabel="取消网页解析"
-            onPress={() => { webOpen.set(false); webError.set(""); focusEditor(); }}
-            style={{ ...action, height: 28, paddingHorizontal: 6 }}>
-            <Text style={{ fontSize: 12 * fontScale(), color: muted }}>取消</Text>
-          </View>
-        </View>
-      )}
-      {webError() !== "" && (
-        <Text testID="memo-web-error" role="alert" style={{ fontSize: 11 * fontScale(), color: "#AD392B" }}>{webError()}</Text>
-      )}
       <View style={{ height: editorHeight(), borderWidth: 1, borderColor: "#E8DECC", borderRadius: 11, backgroundColor: "#FFFEFA", overflow: "hidden" }}>
         <RichEditor editor={session} testID={`memo-editor-${id}`} autoFocus
           placeholder="写点笔记…支持 Markdown 快捷键，粘贴图片或网址"
@@ -443,8 +252,7 @@ export function MemoEditor(props: MemoEditorProps) {
           onContentSizeChange={e => {
             measureEditor(e.contentSize.height);
           }}
-          onChange={() => { selectionTick.update(n => n + 1); schedule(); }}
-          onSelectionChange={() => { selectionTick.update(n => n + 1); }}
+          onChange={schedule}
           onPasteFiles={({ paste }) => pasteFiles(paste)} />
       </View>
       {notice() !== "" && (

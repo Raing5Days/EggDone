@@ -436,8 +436,7 @@ test("memo content helpers parse rich documents, image headers and web links", (
 });
 
 test("notes create, edit, group, pin, search, delete and restore", async () => {
-  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760,
-    modules: { "eggdone-native": { "Todos.preview": async (url: string) => JSON.stringify({ title: "示例网页", description: "网页摘要内容", url }) } } });
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760 });
   expect(app.layout("progress-bar")).not.toBeNull();
   await app.press("filter-notes");
   expect(app.layout("progress-bar")).not.toBeNull();
@@ -454,23 +453,14 @@ test("notes create, edit, group, pin, search, delete and restore", async () => {
   expect(app.value("memo-title-1")).toBe("周报");
   expect(app.texts().some(t => t.includes("笔记 1"))).toBe(true);
   expect(app.texts()).toContain("1 篇");
-  const tools = ["memo-bold", "memo-italic", "memo-heading", "memo-bullet", "memo-ordered", "memo-quote", "memo-code", "memo-undo", "memo-image", "memo-web"];
-  const toolBoxes = tools.map(id => app.layout(id)!);
-  expect(toolBoxes.every(box => Math.abs(box.y - toolBoxes[0].y) < 1 && box.width > 20)).toBe(true);
-  const cardBox = app.layout("memo-1")!;
-  expect(toolBoxes.every(box => box.x >= cardBox.x && box.x + box.width <= cardBox.x + cardBox.width && !box.clipped)).toBe(true);
+  const removedTools = ["memo-bold", "memo-italic", "memo-heading", "memo-bullet", "memo-ordered", "memo-quote", "memo-code", "memo-undo", "memo-image", "memo-web"];
+  expect(removedTools.every(id => app.layout(id) == null)).toBe(true);
   const editorBox = app.layout("memo-editor-1")!;
   expect(editorBox.height > 100 && editorBox.height < 200).toBe(true);
   await app.type("memo-editor-1", "# 标题\n正文**加粗**");
   expect(app.texts()).toContain("标题");
   expect(app.spanStyle("memo-editor-1 >> text:加粗").fontWeight).toBe(700);
   await app.type("memo-editor-1", " abcd");
-  await app.keyboard.press("shift+left");
-  await app.keyboard.press("shift+left");
-  await app.press("memo-bold");
-  await app.press("memo-italic");
-  expect(app.spanStyle("memo-editor-1 >> text:cd").fontWeight).toBe(700);
-  expect(app.spanStyle("memo-editor-1 >> text:cd").italic).toBe(true);
   await app.waitFor("已保存");
   await app.press("memo-collapse-1");
   await app.waitFor("memo-open-1");
@@ -482,21 +472,10 @@ test("notes create, edit, group, pin, search, delete and restore", async () => {
   const reopenedTexts = app.texts();
   const lastLine = reopenedTexts.findIndex(t => t.includes("正文加粗"));
   expect(lastLine >= 0 && reopenedTexts.slice(lastLine, lastLine + 2).join("").includes("abcdq")).toBe(true);
-  await app.waitFor("memo-web");
-  await app.press("memo-web");
-  await app.type("memo-web-url", "example.com/article");
-  await app.press("memo-web-go");
-  await app.waitUntil(() => app.texts().some(t => t.includes("示例网页")));
-  app.onPick(() => [{ name: "pixel.png", type: "image/png", data: Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")) }]);
-  await app.press("memo-image");
-  await app.waitFor("已保存");
   await app.type("memo-editor-1", " 未等保存");
   await app.press("memo-collapse-1");
   await app.waitFor("memo-open-1");
   const shown = app.texts().join("\n");
-  expect(shown).toContain("示例网页");
-  expect(shown).toContain("网页摘要内容");
-  expect(shown).toContain("[图片]");
   expect(shown).toContain("未等保存");
   await app.press("memo-open-1");
   await app.waitFor("memo-editor-1");
@@ -506,7 +485,7 @@ test("notes create, edit, group, pin, search, delete and restore", async () => {
   await app.waitFor("memo-open-1");
   expect(app.texts().join("\n")).toContain("切换保存");
   await app.press("search-toggle");
-  await app.type("search-input", "摘要");
+  await app.type("search-input", "切换保存");
   expect(app.texts()).toContain("1 篇");
   await app.type("search-input", "不存在");
   expect(app.texts()).toContain("没有匹配的笔记");
@@ -522,8 +501,6 @@ test("notes create, edit, group, pin, search, delete and restore", async () => {
   const reopened = await open("./PanelEntry.tsx", { platform: "windows" });
   await reopened.press("filter-notes");
   expect(reopened.texts()).toContain("周报");
-  expect(reopened.texts().join("\n")).toContain("示例网页");
-  expect(reopened.texts().join("\n")).toContain("[图片]");
   await reopened.press("groups-open");
   await reopened.press("text:笔记测试组 >> nth=1");
   expect(reopened.texts()).toContain("周报");
@@ -549,14 +526,7 @@ test("note autosave keeps the editor session and pending local UI", async () => 
   await app.press("memo-add");
   await app.waitFor("label:收起笔记");
   await app.type("label:笔记内容", "第一段");
-  await app.press("memo-web");
-  await app.waitFor("memo-web-url");
   await app.waitFor("已保存");
-  expect(app.layout("memo-web-url")).not.toBeNull();
-  await app.type("memo-web-url", "example.com");
-  expect(app.value("memo-web-url")).toBe("example.com");
-  await app.press("memo-web-cancel");
-  expect(app.layout("memo-web-url")).toBeNull();
 
   await app.type("label:笔记内容", " 继续输入");
   await app.waitFor("已保存");
