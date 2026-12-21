@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { cleanup, signal, Storage, Text, View, type ViewRef } from "nsh";
 import { GlobalShortcut } from "nsh/desktop";
 import { Switch } from "nsh/base";
@@ -145,11 +146,11 @@ export function Shortcut(props: { scale: () => number }) {
   return (
     <View style={{ gap: 7 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text style={{ fontSize: 14 * props.scale(), fontWeight: 700, color: "#392F21" }}>显示 / 隐藏面板快捷键</Text>
+        <Text style={{ fontSize: 14 * props.scale(), fontWeight: 700, color: color("foreground") }}>显示 / 隐藏面板快捷键</Text>
         <Switch testID="shortcut-enabled" accessibilityLabel="启用全局快捷键" checked={enabled()} disabled={busy()}
           onChange={({ checked }) => changeEnabled(checked)} style={{ cursor: "pointer" }}
-          trackStyle={{ width: 38, height: 22, padding: 3, borderRadius: 11, backgroundColor: enabled() ? "#FFCA42" : "#CFC6B6" }}
-          thumbStyle={{ width: 16, height: 16, borderRadius: 8, backgroundColor: "#FFFFFF", marginLeft: enabled() ? 16 : 0 }} />
+          trackStyle={{ width: 38, height: 22, padding: 3, borderRadius: 11, backgroundColor: enabled() ? color("primary") : color("eg-switch-off") }}
+          thumbStyle={{ width: 16, height: 16, borderRadius: 8, backgroundColor: color("eg-thumb"), marginLeft: enabled() ? 16 : 0 }} />
       </View>
       <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
         <View testID="shortcut-input" role="button" accessibilityLabel="录入全局快捷键" focusable
@@ -164,17 +165,17 @@ export function Shortcut(props: { scale: () => number }) {
             accept(m.platform || m.altGraph ? "" : normalize(chord));
           }}
           style={{ flex: 1, minWidth: 0, height: 34, justifyContent: "center", alignItems: "center", cursor: "pointer",
-            borderRadius: 8, borderWidth: 1, borderColor: recording() ? "#E0A000" : "#EADCC1", backgroundColor: recording() ? "#FFF2CF" : "#FFFCF5" }}>
-          <Text style={{ fontSize: 13 * props.scale(), color: "#392F21", fontWeight: 600 }}>{recording() ? "请按组合键…" : display(draft() ?? saved())}</Text>
+            borderRadius: 8, borderWidth: 1, borderColor: recording() ? color("ring") : color("eg-control-border"), backgroundColor: recording() ? color("secondary") : color("eg-field") }}>
+          <Text style={{ fontSize: 13 * props.scale(), color: color("foreground"), fontWeight: 600 }}>{recording() ? "请按组合键…" : display(draft() ?? saved())}</Text>
         </View>
-        <View role="button" testID="shortcut-reset" onPress={() => apply(defaultKey)} style={{ padding: 8, borderRadius: 8, backgroundColor: "#FFF2CF", cursor: "pointer" }}>
-          <Text style={{ color: "#392F21", fontSize: 12 * props.scale() }}>恢复默认</Text>
+        <View role="button" testID="shortcut-reset" onPress={() => apply(defaultKey)} style={{ padding: 8, borderRadius: 8, backgroundColor: color("secondary"), cursor: "pointer" }}>
+          <Text style={{ color: color("foreground"), fontSize: 12 * props.scale() }}>恢复默认</Text>
         </View>
-        <View role="button" testID="shortcut-apply" onPress={() => apply(draft() ?? saved())} style={{ padding: 8, borderRadius: 8, backgroundColor: "#FFCA42", cursor: "pointer" }}>
-          <Text style={{ color: "#392F21", fontSize: 12 * props.scale() }}>应用</Text>
+        <View role="button" testID="shortcut-apply" onPress={() => apply(draft() ?? saved())} style={{ padding: 8, borderRadius: 8, backgroundColor: color("primary"), cursor: "pointer" }}>
+          <Text style={{ color: color("primary-foreground"), fontSize: 12 * props.scale() }}>应用</Text>
         </View>
       </View>
-      <Text style={{ fontSize: 12 * props.scale(), color: "#796F60" }}>{busy() ? "正在注册快捷键…" : message() || (recording() ? "按 Esc 取消录入" : enabled() ? "点击快捷键后直接按下新的组合键" : "全局快捷键已关闭")}</Text>
+      <Text style={{ fontSize: 12 * props.scale(), color: color("muted-foreground") }}>{busy() ? "正在注册快捷键…" : message() || (recording() ? "按 Esc 取消录入" : enabled() ? "点击快捷键后直接按下新的组合键" : "全局快捷键已关闭")}</Text>
     </View>
   );
 }

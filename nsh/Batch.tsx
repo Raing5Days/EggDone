@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { menuState } from "./TaskMenu";
 import { List, signal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
@@ -5,9 +6,8 @@ import type { Todo, TodoGroup } from "./types";
 import type { Command } from "./Panel";
 import { fontScale } from "./Settings";
 
-const ink = "#392F21";
 const button = { height: 32, justifyContent: "center", paddingHorizontal: 7, borderRadius: 8, cursor: "pointer" } as const;
-const hover = { backgroundColor: "#FFEDBD" };
+const hover = () => ({ backgroundColor: color("eg-hover") });
 
 export function Batch(props: {
   visible: () => Todo[];
@@ -48,8 +48,8 @@ export function Batch(props: {
 
   function action(id: string, label: string, press: () => void, danger = false) {
     return (
-      <View role="button" testID={`batch-${id}`} onPress={press} style={button} hoverStyle={hover}>
-        <Text style={{ numberOfLines: 1, fontSize: 12 * fontScale(), color: danger ? "#A55641" : ink }}>{label}</Text>
+      <View role="button" testID={`batch-${id}`} onPress={press} style={button} hoverStyle={hover()}>
+        <Text style={{ numberOfLines: 1, fontSize: 12 * fontScale(), color: danger ? color("eg-danger-ink") : color("foreground") }}>{label}</Text>
       </View>
     );
   }
@@ -58,13 +58,13 @@ export function Batch(props: {
     <Popover open={open()} onOpenChange={e => { page.set("menu"); open.set(e.open); }}
       align="end" offset={5} margin={10}
       popupStyle={{ width: 218, padding: 8, gap: 4, borderRadius: 14, borderWidth: 1,
-        borderColor: "#E9DCC3", backgroundColor: "#FFFCF2DE", backdropFilter: "blur(14px)",
-        boxShadow: "0 6px 18px #50360624" }}
+        borderColor: color("eg-popup-border"), backgroundColor: color("eg-popup"), backdropFilter: "blur(14px)",
+        boxShadow: `0 6px 18px ${color("eg-shadow")}` }}
       trigger={
-        <View role="button" testID="batch-open" accessibilityLabel="批量操作" hoverStyle={hover}
+        <View role="button" testID="batch-open" accessibilityLabel="批量操作" hoverStyle={hover()}
           style={{ ...button, width: 29, height: 29, paddingHorizontal: 0, alignItems: "center",
-            backgroundColor: props.selection() === null ? "#F8F5EE" : "#FFF2CF" }}>
-          <Text style={{ color: ink, fontSize: 18 }}>⋯</Text>
+            backgroundColor: props.selection() === null ? color("muted") : color("secondary") }}>
+          <Text style={{ color: color("foreground"), fontSize: 18 }}>⋯</Text>
         </View>
       }>
       {page() === "menu" && props.selection() === null && (
@@ -97,8 +97,8 @@ export function Batch(props: {
         </View>
       )}
       {page() !== "menu" && page() !== "move" && (
-        <View style={{ padding: 8, gap: 4, borderRadius: 10, backgroundColor: page() === "archive_completed" ? "#FFF2CF" : "#FFEAE2" }}>
-          <Text testID="batch-prompt" style={{ color: ink, fontSize: 13 * fontScale() }}>
+        <View style={{ padding: 8, gap: 4, borderRadius: 10, backgroundColor: page() === "archive_completed" ? color("secondary") : color("eg-danger-bg") }}>
+          <Text testID="batch-prompt" style={{ color: color("foreground"), fontSize: 13 * fontScale() }}>
             {page() === "delete" ? `删除所选的 ${count()} 项任务？` :
               `${page() === "archive_completed" ? "归档" : "清空"}所有分组中已完成的 ${props.totalDone()} 项任务？`}
           </Text>

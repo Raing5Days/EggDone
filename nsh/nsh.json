@@ -4,8 +4,22 @@
   "version": "1.0.10",
   "build": 7,
   "singleInstance": true,
-  "capabilities": { "application": true, "windows": true, "statusBar": true, "picker": true, "openUrl": { "schemes": ["http", "https"] } },
+  "appearance": "light",
+  "capabilities": {
+    "application": true,
+    "windows": true,
+    "statusBar": true,
+    "picker": true,
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https"
+      ]
+    }
+  },
   "dependencies": {
-    "eggdone-native": { "path": "ext/eggdone-native" }
+    "eggdone-native": {
+      "path": "ext/eggdone-native"
+    }
   }
 }

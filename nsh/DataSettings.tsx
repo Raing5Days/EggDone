@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { Picker, signal, Text, View } from "nsh";
 import { Todos } from "eggdone-native";
 import { refreshTasks } from "./runtime";
@@ -7,7 +8,6 @@ export const pickingFile = signal(false);
 type Changes = { added: number; updated: number; deleted: number };
 type Preview = { token: string; todos: Changes; groups: Changes };
 const row = { flexDirection: "row", gap: 6 } as const;
-const ink = "#392F21", muted = "#796F60", danger = "#AD392B";
 
 function summary(label: string, counts?: Changes) {
   return counts ? `${label}  新增 ${counts.added} · 更新 ${counts.updated} · 删除标记 ${counts.deleted}` : "";
@@ -64,23 +64,23 @@ export function DataSettings(props: { scale?: () => number } = {}) {
     return (
       <View testID={`data-${id}`} role="button" onPress={() => { if (!busy()) press(); }}
         style={{ flex: 1, height: 32, alignItems: "center", justifyContent: "center", cursor: "pointer",
-          borderRadius: 8, backgroundColor: id === "confirm" ? "#FFE9A8" : "#F8F5EE", opacity: busy() ? 0.5 : 1 }}
-        hoverStyle={{ backgroundColor: "#FFEDBD" }}>
-        <Text style={{ color: ink, fontSize: size(12) }}>{label}</Text>
+          borderRadius: 8, backgroundColor: id === "confirm" ? color("accent") : color("muted"), opacity: busy() ? 0.5 : 1 }}
+        hoverStyle={{ backgroundColor: color("eg-hover") }}>
+        <Text style={{ color: color("foreground"), fontSize: size(12) }}>{label}</Text>
       </View>
     );
   }
 
   return (
-    <View style={{ padding: 12, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: "#EDE5D6", backgroundColor: "#FFFFFF" }}>
-      <Text style={{ color: ink, fontSize: size(16), fontWeight: 800 }}>数据与备份</Text>
-      <Text style={{ color: muted, fontSize: size(12) }}>JSON 仅包含任务和分组，不含笔记。SQLite 快照保存整个本地数据库（含笔记）。文件未加密，默认保存到下载目录，若不可用则使用文档目录。</Text>
+    <View style={{ padding: 12, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: color("border"), backgroundColor: color("card") }}>
+      <Text style={{ color: color("foreground"), fontSize: size(16), fontWeight: 800 }}>数据与备份</Text>
+      <Text style={{ color: color("muted-foreground"), fontSize: size(12) }}>JSON 仅包含任务和分组，不含笔记。SQLite 快照保存整个本地数据库（含笔记）。文件未加密，默认保存到下载目录，若不可用则使用文档目录。</Text>
       {preview() ? (
         <View style={{ gap: 6 }}>
-          <Text style={{ color: ink, fontSize: size(13) }}>导入预览 · {preview()?.name}</Text>
-          <Text style={{ color: ink, fontSize: size(12) }}>{summary("任务", preview()?.todos)}</Text>
-          <Text style={{ color: ink, fontSize: size(12) }}>{summary("分组", preview()?.groups)}</Text>
-          <Text style={{ color: danger, fontSize: size(12) }}>按 UUID 合并，优先保留较新的记录。删除标记也会生效。便签、笔记和附件将跳过。</Text>
+          <Text style={{ color: color("foreground"), fontSize: size(13) }}>导入预览 · {preview()?.name}</Text>
+          <Text style={{ color: color("foreground"), fontSize: size(12) }}>{summary("任务", preview()?.todos)}</Text>
+          <Text style={{ color: color("foreground"), fontSize: size(12) }}>{summary("分组", preview()?.groups)}</Text>
+          <Text style={{ color: color("destructive"), fontSize: size(12) }}>按 UUID 合并，优先保留较新的记录。删除标记也会生效。便签、笔记和附件将跳过。</Text>
           <View style={row}>
             {action("cancel", "取消", () => preview.set(null))}
             {action("confirm", "确认合并", () => run("confirm"))}
@@ -93,7 +93,7 @@ export function DataSettings(props: { scale?: () => number } = {}) {
           {action("backup", "数据库快照", () => run("backup"))}
         </View>
       )}
-      {(busy() || !!message()) && <Text testID="data-status" style={{ color: failed() ? danger : muted, fontSize: size(12) }}>
+      {(busy() || !!message()) && <Text testID="data-status" style={{ color: failed() ? color("destructive") : color("muted-foreground"), fontSize: size(12) }}>
         {busy() ? "处理中…" : message()}
       </Text>}
     </View>

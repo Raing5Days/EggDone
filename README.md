@@ -19,9 +19,30 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 - 批量选择、归档和清理已完成任务、拖动任务左侧手柄调整排序（带跟随指针的标题预览、有效目标行高亮和插入位置提示；原位置不显示无效落点）
 - 任务备注支持 Markdown 链接点击打开；快捷输入（例如 `! #工作 明天 10:30 提前30分钟提醒 开会`）会预览解析结果
 - 「笔记」视图：与任务共享分组，支持折叠列表、Markdown 编辑、粘贴图片和自动保存
+- 外观：蛋黄、苔绿、雾蓝三种主题，各自支持浅色、深色和跟随系统；偏好保存在本机
 - 设置页：字号、默认筛选、快捷键、窗口行为、JSON 导入导出、SQLite 快照备份，以及 AWS S3 / MinIO 任务与分组同步（密钥存入系统凭据库）
 - 独立 `eggdone-cli` 与本地 MCP 服务，可在托盘进程退出时读写同一数据库
 - 鸿蒙移动版可通过[华为应用市场](https://appgallery.huawei.com/app/detail?id=com.eggdone.todo&channelId=SHARE&source=appshare)获取，数据可与桌面端通过 S3 / MinIO 同步
+
+## 任务与协作
+
+需求、缺陷和后续工作统一在 [GitHub Issues](https://github.com/Raing5Days/EggDone/issues) 中跟踪。Kanban 不再纳入日常工作流。开始工作前先搜索现有 Issue，并结合最新评论、关联 PR 和当前实现确认范围。
+
+- Issue 记录目标、范围、验收标准、依赖和待确认事项，大任务可拆为相互关联的子 Issue。
+- 进度使用 GitHub 原生 Status，常规流程为 `Backlog → Todo → In progress → In review → Done`。标签用于分类，负责人和交付版本分别使用 Assignee 与 Milestone。
+- 开发和交接进度记录在对应 Issue 中，包含关联提交或 PR、实际检查结果、剩余事项和阻塞原因。
+- 完整解决目标的 PR 使用 `Closes #编号`，部分实现使用 `Refs #编号`。验收完成且改动进入目标分支后关闭 Issue，发布后补充 Release 链接。
+- 决定不实施或确认为重复的任务，说明原因后使用 `Not planned` 或 `Duplicate`，重复任务需关联保留的 Issue。暂缓任务保留在 `Backlog`。
+
+可从仓库根目录查询任务，随后用具体编号替换 `$issueNumber` 的值。
+
+```powershell
+gh issue list --repo Raing5Days/EggDone --state open
+$issueNumber = 9
+gh issue view $issueNumber --repo Raing5Days/EggDone --comments
+```
+
+完整的协作规则和开发约定见 [AGENTS.md](AGENTS.md#任务管理与-issue-工作流)。任务状态以 GitHub Issue 为准，文档维护长期约定和使用说明。
 
 ## 开发
 
