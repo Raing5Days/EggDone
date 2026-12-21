@@ -2,6 +2,9 @@ import { expect, open, test, type App } from "nsh/test";
 import { noteParts } from "./noteLinks";
 import { dataUrl, fitImage, hostOf, imageSize, memoPreview, normalizeWebUrl, parseMemoDocument } from "./MemoContent";
 import { DRAG_WATCHDOG_MS } from "./dragSession";
+import { palettes } from "./themes";
+
+const rgba = (value: string) => value.toLowerCase() + (value.length === 7 ? "ff" : "");
 
 function todoIdFor(app: App, title: string): number {
   for (let id = 1; id < 200; id++) {
@@ -970,4 +973,69 @@ test("drag preview keeps tracking the pointer across the panel bottom edge", asy
   await app.waitUntil(() => app.layout("drag-preview") === null);
   expect(order()).toEqual(before);
   app.dispose();
+});
+
+test("theme settings preserve task drafts, scroll and isolate the hidden panel", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760 });
+  for (let index = 0; index < 22; index++) {
+    await app.type("todo-input", `theme row ${index}`);
+    await app.press("todo-add");
+  }
+  await app.type("todo-input", "未提交的草稿");
+  await app.scroll("todo-list", 350);
+  let before: { testID: string; y: number } | undefined;
+  for (let id = 1; id < 100; id++) {
+    const testID = `todo-${id}`;
+    const box = app.layout(testID);
+    if (box && !box.clipped && box.y > 0) { before = { testID, y: box.y }; break; }
+  }
+  expect(before != null).toBe(true);
+  if (!before) throw new Error("expected a visible task after scrolling");
+  await app.press("settings-open");
+  expect(app.accessibility("todo-add")).toBeNull();
+  expect(app.shows("todo-input")).toBe(false);
+  await expect(app.press("todo-add")).rejects.toThrow();
+  await app.keyboard.press("enter");
+  await app.press("theme-moss");
+  await app.press("mode-dark");
+  await app.press("settings-back");
+  expect(app.value("todo-input")).toBe("未提交的草稿");
+  expect(app.layout(before.testID)?.y).toBe(before.y);
+  const edit = before.testID.replace("todo-", "edit-");
+  await app.press(edit);
+  await app.clear("edit-input");
+  await app.type("edit-input", "尚未保存的修改");
+  await app.press("settings-open");
+  await app.press("theme-mist");
+  await app.press("settings-back");
+  expect(app.value("edit-input")).toBe("尚未保存的修改");
+});
+
+test("theme changes keep memo selection, undo and autosave session", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760, clock: {} });
+  await app.press("filter-notes");
+  await app.type("memo-input", "主题回归笔记");
+  await app.press("memo-add");
+  await app.waitFor("label:笔记内容");
+  await app.type("label:笔记内容", "第一段 abcd");
+  await app.keyboard.press("shift+left");
+  await app.keyboard.press("shift+left");
+  await app.press("settings-open");
+  await app.press("theme-mist");
+  await app.press("mode-dark");
+  await app.wait(700);
+  await app.press("settings-back");
+  // Typing replaces the selection retained by the original editor session.
+  await app.type("label:笔记内容", "X");
+  expect(app.texts().join("|")).toContain("第一段 abX");
+  expect(app.spanStyle("text:第一段 abX").color).toBe(rgba(palettes.mist.dark.foreground));
+  await app.keyboard.press("mod+z");
+  expect(app.texts().join("|")).toContain("第一段 abcd");
+  await app.type("label:笔记内容", "Y");
+  await app.wait(700);
+  await app.type("label:笔记内容", " 继续输入");
+  await app.wait(700);
+  expect(app.texts().join("|")).toContain("第一段 abY 继续输入");
+  await app.press("label:收起笔记");
+  expect(app.texts().join("|")).toContain("第一段 abY 继续输入");
 });

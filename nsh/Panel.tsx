@@ -1,5 +1,6 @@
+import { color } from "./theme";
 import { TaskNote } from "./TaskNote";
-import { batch, cleanup, keymap, computed, effect, Image, LayoutAnimation, lifecycle, List, signal, Text, untracked, View, type InputRef } from "nsh";
+import { batch, cleanup, keymap, computed, effect, Image, LayoutAnimation, lifecycle, List, signal, Text, untracked, View, type InputRef, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { DuePicker, dueLabel, isOverdue } from "./DuePicker";
 import grip from "./grip.svg";
@@ -41,21 +42,17 @@ export type Command =
   | { op: "toggle"; id: number; completed: boolean }
   | { op: "pin"; id: number; pinned: boolean };
 
-const ink = "#392F21";
-const muted = "#796F60";
-const yolk = "#FFCA42";
-const line = "#EDE5D6";
 const row = { flexDirection: "row", alignItems: "center" } as const;
 const center = { alignItems: "center", justifyContent: "center" } as const;
 const action = { ...center, height: 30, borderRadius: 8, paddingHorizontal: 7, cursor: "pointer" } as const;
-const field = { flex: 1, minWidth: 0, height: 34, color: ink, placeholderColor: "#968B79" };
+const field = () => ({ flex: 1, minWidth: 0, height: 34, color: color("foreground"), placeholderColor: color("eg-placeholder") });
 
 function Egg() {
   return (
-    <View style={{ ...center, width: 40, height: 36, backgroundColor: "#FFFFFF", borderWidth: 1,
-      borderColor: "#EFDFB6", borderRadius: 18, borderTopLeftRadius: 25, borderBottomRightRadius: 24 }}>
-      <View style={{ ...center, width: 24, height: 24, borderRadius: 12, backgroundColor: yolk }}>
-        <Text style={{ fontSize: 16 * fontScale(), fontWeight: 800, color: "#704800" }}>✓</Text>
+    <View style={{ ...center, width: 40, height: 36, backgroundColor: color("card"), borderWidth: 1,
+      borderColor: color("eg-egg-border"), borderRadius: 18, borderTopLeftRadius: 25, borderBottomRightRadius: 24 }}>
+      <View style={{ ...center, width: 24, height: 24, borderRadius: 12, backgroundColor: color("primary") }}>
+        <Text style={{ fontSize: 16 * fontScale(), fontWeight: 800, color: color("primary-foreground") }}>✓</Text>
       </View>
     </View>
   );
@@ -70,11 +67,11 @@ function DragGhost(props: { title: () => string; priority: () => number; top: ()
   return (
     <>
       <View testID="drag-preview-shadow" style={{ position: "absolute", left: 18, top: props.top() - 42, width: 168, height: 34,
-        borderRadius: 10, backgroundColor: "#50360626", zIndex: 20, pointerEvents: "none" }} />
+        borderRadius: 10, backgroundColor: color("eg-drag-shadow"), zIndex: 20, pointerEvents: "none" }} />
       <View testID="drag-preview" style={{ position: "absolute", left: 18, top: props.top() - 44, width: 168, height: 34,
-        backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DF9713", borderRadius: 10,
+        backgroundColor: color("card"), borderWidth: 1, borderColor: color("eg-drag-border"), borderRadius: 10,
         paddingHorizontal: 10, justifyContent: "center", zIndex: 21, pointerEvents: "none" }}>
-        <Text style={{ fontSize: 13 * fontScale(), color: "#392F21", numberOfLines: 1 }}>{`${props.priority() ? "! " : ""}${props.title()}`}</Text>
+        <Text style={{ fontSize: 13 * fontScale(), color: color("foreground"), numberOfLines: 1 }}>{`${props.priority() ? "! " : ""}${props.title()}`}</Text>
       </View>
     </>
   );
@@ -374,6 +371,11 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
 
   const done = computed(() => todos().filter(t => t.completed).length);
   let input: InputRef | undefined;
+  let settingsButton: ViewRef | undefined;
+  function closeSettings() {
+    page.set("tasks");
+    settingsButton?.focus();
+  }
 
   effect(() => {
     if (!props.addRequest?.() || untracked(protectDraft)) return;
@@ -563,98 +565,99 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   function tab(mode: Filter, label: string) {
     return (
       <View testID={`filter-${mode}`} role="button" onPress={() => setFilter(mode)}
-        style={{ ...action, paddingHorizontal: narrow() && fontScale() > 1 ? 4 : 7, backgroundColor: filter() === mode ? "#FFE9A8" : "transparent" }}
-        hoverStyle={{ backgroundColor: "#FFEDBD" }}>
-        <Text style={{ fontSize: 13 * fontScale(), color: filter() === mode ? ink : muted, fontWeight: filter() === mode ? 700 : 400 }}>{label}</Text>
+        style={{ ...action, paddingHorizontal: narrow() && fontScale() > 1 ? 4 : 7, backgroundColor: filter() === mode ? color("accent") : "transparent" }}
+        hoverStyle={{ backgroundColor: color("eg-hover") }}>
+        <Text style={{ fontSize: 13 * fontScale(), color: filter() === mode ? color("foreground") : color("muted-foreground"), fontWeight: filter() === mode ? 700 : 400 }}>{label}</Text>
       </View>
     );
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#FFFBF2" }}
+    <View style={{ flex: 1, backgroundColor: color("background") }}
       onMouseUp={e => { if (e.button === "left") dragPointerReleased(); }}>
-      {page() === "settings" ? <Settings onClose={() => page.set("tasks")} /> : (
-        <View style={{ flex: 1, padding: 14, gap: 8 }}>
+      <View testID="main-content" accessibilityElementsHidden={page() === "settings"}
+        importantForAccessibility={page() === "settings" ? "no-hide-descendants" : "auto"}
+        style={{ flex: 1, padding: 14, gap: 8, visibility: page() === "settings" ? "hidden" : "visible" }}>
           <View testID="todo-panel" onLayout={e => narrow.set(e.bounds.size.width < 350)} style={{ flex: 1, gap: 8 }}>
             <View desktop={{ windowDrag: true }} style={{ ...row, gap: 8 }}>
               <Egg />
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: ink, fontSize: 19 * fontScale(), fontWeight: 800 }}>EggDone</Text>
-                <Text testID="todo-count" style={{ color: muted, fontSize: 12 * fontScale() }}>{headerCount()}</Text>
+                <Text style={{ color: color("foreground"), fontSize: 19 * fontScale(), fontWeight: 800 }}>EggDone</Text>
+                <Text testID="todo-count" style={{ color: color("muted-foreground"), fontSize: 12 * fontScale() }}>{headerCount()}</Text>
               </View>
               <View testID="search-toggle" role="button" onPress={() => { searching.set(!searching()); query.set(""); }}
-                style={{ ...action, ...row, gap: 7, paddingHorizontal: 10, backgroundColor: "#FFF2CF" }} hoverStyle={{ backgroundColor: "#FFE6A0" }}>
-                <View style={{ width: 11, height: 11, borderWidth: 1.5, borderRadius: 6, borderColor: ink }}>
-                  <View style={{ position: "absolute", width: 6, height: 1.5, right: -5, bottom: -2, backgroundColor: ink, transform: [{ rotate: "45deg" }] }} />
+                style={{ ...action, ...row, gap: 7, paddingHorizontal: 10, backgroundColor: color("secondary") }} hoverStyle={{ backgroundColor: color("eg-button-hover") }}>
+                <View style={{ width: 11, height: 11, borderWidth: 1.5, borderRadius: 6, borderColor: color("foreground") }}>
+                  <View style={{ position: "absolute", width: 6, height: 1.5, right: -5, bottom: -2, backgroundColor: color("foreground"), transform: [{ rotate: "45deg" }] }} />
                 </View>
-                <Text style={{ fontSize: 12 * fontScale(), color: ink }}>{searching() ? "收起" : "搜索"}</Text>
+                <Text style={{ fontSize: 12 * fontScale(), color: color("foreground") }}>{searching() ? "收起" : "搜索"}</Text>
               </View>
-              <View testID="settings-open" role="button" onPress={() => page.set("settings")}
-                style={{ ...action, backgroundColor: "#FFF2CF" }} hoverStyle={{ backgroundColor: "#FFE6A0" }}>
-                <Text style={{ color: ink, fontSize: 12 * fontScale() }}>设置</Text>
+              <View testID="settings-open" ref={node => { settingsButton = node; }} role="button" onPress={() => page.set("settings")}
+                style={{ ...action, backgroundColor: color("secondary") }} hoverStyle={{ backgroundColor: color("eg-button-hover") }}>
+                <Text style={{ color: color("foreground"), fontSize: 12 * fontScale() }}>设置</Text>
               </View>
             </View>
-            <View testID="progress-bar" style={{ height: 4, borderRadius: 2, backgroundColor: "#F3EAD5" }}>
-              <View style={{ height: 4, borderRadius: 2, backgroundColor: yolk, width: `${100 * done() / Math.max(1, todos().length)}%` }} />
+            <View testID="progress-bar" style={{ height: 4, borderRadius: 2, backgroundColor: color("eg-progress") }}>
+              <View style={{ height: 4, borderRadius: 2, backgroundColor: color("primary"), width: `${100 * done() / Math.max(1, todos().length)}%` }} />
             </View>
             {filter() === "notes" ? (
-              <View style={{ ...row, gap: 5, padding: 5, paddingLeft: 12, borderWidth: 1, borderColor: "#EACB78", borderRadius: 13, backgroundColor: "#FFFFFF" }}
-                focusWithinStyle={{ borderColor: "#E2A316" }}>
-                <Input testID="memo-input" style={{ ...field, fontSize: 14 * fontScale() }} placeholder="新建笔记标题…" value={memoDraft()}
+              <View style={{ ...row, gap: 5, padding: 5, paddingLeft: 12, borderWidth: 1, borderColor: color("eg-field-border"), borderRadius: 13, backgroundColor: color("card") }}
+                focusWithinStyle={{ borderColor: color("eg-focus") }}>
+                <Input testID="memo-input" style={{ ...field(), fontSize: 14 * fontScale() }} placeholder="新建笔记标题…" value={memoDraft()}
                   submitBehavior="submit" onSubmit={addMemo} onChange={e => memoDraft.set(e.value)} />
                 <View testID="memo-add" role="button" onPress={addMemo}
-                  style={{ ...action, backgroundColor: yolk, height: 34, paddingHorizontal: 13 }} hoverStyle={{ backgroundColor: "#FFBD23" }}>
-                  <Text style={{ color: ink, fontWeight: 700, fontSize: 13 * fontScale() }}>＋ 新建</Text>
+                  style={{ ...action, backgroundColor: color("primary"), height: 34, paddingHorizontal: 13 }} hoverStyle={{ backgroundColor: color("eg-primary-hover") }}>
+                  <Text style={{ color: color("primary-foreground"), fontWeight: 700, fontSize: 13 * fontScale() }}>＋ 新建</Text>
                 </View>
               </View>
             ) : (
-            <View style={{ ...row, gap: 5, padding: 5, paddingLeft: 12, borderWidth: 1, borderColor: "#EACB78", borderRadius: 13, backgroundColor: "#FFFFFF" }}
-              focusWithinStyle={{ borderColor: "#E2A316" }}>
+            <View style={{ ...row, gap: 5, padding: 5, paddingLeft: 12, borderWidth: 1, borderColor: color("eg-field-border"), borderRadius: 13, backgroundColor: color("card") }}
+              focusWithinStyle={{ borderColor: color("eg-focus") }}>
               {editing() === null ? (
-                <Input testID="todo-input" ref={node => { input = node; }} style={{ ...field, fontSize: 14 * fontScale() }} placeholder="添加一条待办…" value={draft()}
+                <Input testID="todo-input" ref={node => { input = node; }} style={{ ...field(), fontSize: 14 * fontScale() }} placeholder="添加一条待办…" value={draft()}
                   onChange={e => { draft.set(e.value); if (!e.value) literal.set(false); }} submitBehavior="submit" onSubmit={add} />
               ) : (
-                <Input testID="edit-input" style={{ ...field, fontSize: 14 * fontScale() }} placeholder="修改任务标题" autoFocus selectTextOnFocus value={editTitle()}
+                <Input testID="edit-input" style={{ ...field(), fontSize: 14 * fontScale() }} placeholder="修改任务标题" autoFocus selectTextOnFocus value={editTitle()}
                   onChange={e => editTitle.set(e.value)} onSubmit={save} />
               )}
               {editing() !== null && (
                 <View testID="edit-cancel" role="button" style={action} onPress={() => { editing.set(null); error.set(""); }}>
-                  <Text style={{ fontSize: 13 * fontScale(), color: muted }}>取消</Text>
+                  <Text style={{ fontSize: 13 * fontScale(), color: color("muted-foreground") }}>取消</Text>
                 </View>
               )}
               <View testID={editing() === null ? "todo-add" : "edit-save"} role="button"
                 onPress={() => editing() === null ? add() : save()}
-                style={{ ...action, backgroundColor: yolk, height: 34, paddingHorizontal: 13 }} hoverStyle={{ backgroundColor: "#FFBD23" }}>
-                <Text style={{ color: ink, fontWeight: 700, fontSize: 13 * fontScale() }}>{editing() === null ? "＋ 添加" : "保存"}</Text>
+                style={{ ...action, backgroundColor: color("primary"), height: 34, paddingHorizontal: 13 }} hoverStyle={{ backgroundColor: color("eg-primary-hover") }}>
+                <Text style={{ color: color("primary-foreground"), fontWeight: 700, fontSize: 13 * fontScale() }}>{editing() === null ? "＋ 添加" : "保存"}</Text>
               </View>
             </View>
             )}
             {filter() !== "notes" && editing() === null && (literal() || preview()) && (
-              <View style={{ ...row, paddingLeft: 8, backgroundColor: "#FFF2CF", borderRadius: 8 }}>
-                <Text testID="quick-preview" style={{ flex: 1, fontSize: 12, color: !literal() && preview()?.error ? "#AD392B" : ink, numberOfLines: 3 }}>{literal() ? "按原文添加" : preview()?.label}</Text>
-                <View testID="quick-literal" style={action} onPress={() => literal.set(!literal())}><Text style={{ color: muted, fontSize: 12 }}>{literal() ? "恢复解析" : "用原文"}</Text></View>
+              <View style={{ ...row, paddingLeft: 8, backgroundColor: color("secondary"), borderRadius: 8 }}>
+                <Text testID="quick-preview" style={{ flex: 1, fontSize: 12, color: !literal() && preview()?.error ? color("destructive") : color("foreground"), numberOfLines: 3 }}>{literal() ? "按原文添加" : preview()?.label}</Text>
+                <View testID="quick-literal" style={action} onPress={() => literal.set(!literal())}><Text style={{ color: color("muted-foreground"), fontSize: 12 }}>{literal() ? "恢复解析" : "用原文"}</Text></View>
               </View>
             )}
             {filter() !== "notes" && editing() !== null && (
-              <View style={{ borderRadius: 12, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: line, paddingHorizontal: 10, paddingVertical: 6, gap: 4 }}
-                focusWithinStyle={{ borderColor: "#E2A316" }}>
+              <View style={{ borderRadius: 12, backgroundColor: color("card"), borderWidth: 1, borderColor: color("border"), paddingHorizontal: 10, paddingVertical: 6, gap: 4 }}
+                focusWithinStyle={{ borderColor: color("eg-focus") }}>
                 <Input testID="edit-note" accessibilityLabel="任务备注" multiline submitBehavior="newline"
-                  style={{ height: 84, color: ink, placeholderColor: "#968B79", fontSize: 14 * fontScale(), lineHeight: 20 * fontScale(), textAlignVertical: "top" }}
+                  style={{ height: 84, color: color("foreground"), placeholderColor: color("eg-placeholder"), fontSize: 14 * fontScale(), lineHeight: 20 * fontScale(), textAlignVertical: "top" }}
                   placeholder="添加备注，支持网址和 [文字](链接)" value={note()} onChange={e => note.set(e.value)} />
-                <View style={{ ...row, gap: 4, borderTopWidth: 1, borderColor: line, paddingTop: 4 }}>
-                  <Text style={{ flex: 1, fontSize: 11, color: muted }}>Enter 换行</Text>
-                  <Text style={{ fontSize: 11, color: noteLength() > 1000 ? "#AD392B" : muted }}>{`${noteLength()}/1000`}</Text>
-                  <View testID="edit-important" style={{ ...action, backgroundColor: important() ? yolk : "#FFF2CF" }} onPress={() => important.set(!important())}><Text style={{ color: ink, fontSize: 12 * fontScale() }}>{important() ? "已标重要" : "重要"}</Text></View>
-                  {!!original?.repeat_series_uuid && <View role="button" style={{ ...action, backgroundColor: "#FFF2CF" }} onPress={() => future.set(!future())}><Text style={{ color: ink, fontSize: 12 * fontScale() }}>{future() ? "本次及以后" : "仅本次"}</Text></View>}
+                <View style={{ ...row, gap: 4, borderTopWidth: 1, borderColor: color("border"), paddingTop: 4 }}>
+                  <Text style={{ flex: 1, fontSize: 11, color: color("muted-foreground") }}>Enter 换行</Text>
+                  <Text style={{ fontSize: 11, color: noteLength() > 1000 ? color("destructive") : color("muted-foreground") }}>{`${noteLength()}/1000`}</Text>
+                  <View testID="edit-important" style={{ ...action, backgroundColor: important() ? color("primary") : color("secondary") }} onPress={() => important.set(!important())}><Text style={{ color: color("foreground"), fontSize: 12 * fontScale() }}>{important() ? "已标重要" : "重要"}</Text></View>
+                  {!!original?.repeat_series_uuid && <View role="button" style={{ ...action, backgroundColor: color("secondary") }} onPress={() => future.set(!future())}><Text style={{ color: color("foreground"), fontSize: 12 * fontScale() }}>{future() ? "本次及以后" : "仅本次"}</Text></View>}
                 </View>
               </View>
             )}
             {searching() && (
-              <View style={{ ...row, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: line, borderRadius: 10, paddingHorizontal: 10 }}>
-                <Input testID="search-input" autoFocus style={{ ...field, fontSize: 14 * fontScale() }}
+              <View style={{ ...row, backgroundColor: color("card"), borderWidth: 1, borderColor: color("border"), borderRadius: 10, paddingHorizontal: 10 }}>
+                <Input testID="search-input" autoFocus style={{ ...field(), fontSize: 14 * fontScale() }}
                   placeholder={filter() === "notes" ? "搜索笔记标题或正文" : "搜索任务标题或备注"} value={query()} onChange={e => query.set(e.value)} />
                 <View role="button" testID="search-clear" style={action} onPress={() => query.set("")}>
-                  <Text style={{ fontSize: 12 * fontScale(), color: muted }}>清空</Text>
+                  <Text style={{ fontSize: 12 * fontScale(), color: color("muted-foreground") }}>清空</Text>
                 </View>
               </View>
             )}
@@ -663,12 +666,12 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
             <View style={{ ...row, gap: 3 }}>
               {selection() ? (
                 <View style={{ ...row, gap: 6 }}>
-                  <View testID="batch-cancel-selection" role="button" style={{ ...action, backgroundColor: "#FFE9A8" }} onPress={() => selection.set(null)}><Text style={{ color: ink, fontSize: 13 }}>取消</Text></View>
-                  <Text style={{ color: ink, fontSize: 13 }}>批量选择</Text>
+                  <View testID="batch-cancel-selection" role="button" style={{ ...action, backgroundColor: color("accent") }} onPress={() => selection.set(null)}><Text style={{ color: color("foreground"), fontSize: 13 }}>取消</Text></View>
+                  <Text style={{ color: color("foreground"), fontSize: 13 }}>批量选择</Text>
                 </View>
               ) : <View style={row}>{tab("all", "全部")}{tab("active", "待办")}{tab("today", "今天")}{tab("done", "已完成")}{tab("notes", "笔记")}</View>}
               <View style={{ flex: 1 }} />
-              <Text testID="result-count" style={{ fontSize: 12 * fontScale(), color: muted }}>{selection() ? `已选 ${selection()?.length}` : filter() === "notes" ? `${visibleMemos().length} 篇` : `${visible().length} 项`}</Text>
+              <Text testID="result-count" style={{ fontSize: 12 * fontScale(), color: color("muted-foreground") }}>{selection() ? `已选 ${selection()?.length}` : filter() === "notes" ? `${visibleMemos().length} 篇` : `${visible().length} 项`}</Text>
               {filter() !== "notes" && <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { if (ids && protectDraft()) return; selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />}
             </View>
             {filter() === "notes" ? (
@@ -677,8 +680,8 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                 empty={() => (
                   <View testID="memo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
                     <Egg />
-                    <Text style={{ color: ink, fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示笔记" : query().trim() ? "没有匹配的笔记" : selected() !== "all" ? "该分组暂无笔记" : "从第一篇笔记开始"}</Text>
-                    <Text style={{ color: muted, fontSize: 12 * fontScale() }}>{query().trim() ? "试试其他关键词或筛选条件" : "在上方新建笔记，支持 Markdown、图片和网页"}</Text>
+                    <Text style={{ color: color("foreground"), fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示笔记" : query().trim() ? "没有匹配的笔记" : selected() !== "all" ? "该分组暂无笔记" : "从第一篇笔记开始"}</Text>
+                    <Text style={{ color: color("muted-foreground"), fontSize: 12 * fontScale() }}>{query().trim() ? "试试其他关键词或筛选条件" : "在上方新建笔记，支持 Markdown、图片和网页"}</Text>
                   </View>
                 )} />
             ) : (
@@ -692,41 +695,41 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                       onDragOver={e => dragOverRow(e.value, item().id, e.y, e.height)}>
                       <View testID={`todo-${item().id}`} style={{ minHeight: 48, paddingHorizontal: 6, paddingVertical: 5,
                         pointerEvents: dragActive() ? "none" : "auto",
-                        borderWidth: 1, borderColor: dragSource() === item().id ? "#DF9713" : cursor() === item().id ? "#DF9713" : item().pinned ? "#F2D587" : line,
+                        borderWidth: 1, borderColor: dragSource() === item().id ? color("eg-drag-border") : cursor() === item().id ? color("eg-drag-border") : item().pinned ? color("eg-pinned-border") : color("border"),
                         borderRadius: 12, opacity: dragSource() === item().id ? 0.45 : 1,
-                        backgroundColor: selection() ? checked(item()) ? "#FFF0BF" : "#FFFFFF" : item().pinned ? "#FFF6D9" : "#FFFFFF" }}>
+                        backgroundColor: selection() ? checked(item()) ? color("eg-selected") : color("card") : item().pinned ? color("eg-pinned") : color("card") }}>
                         <View style={row}>
                           <View testID={`drag-${item().id}`} accessibilityLabel={`拖动排序 ${item().title}`} accessibilityDescription="按住拖动调整任务顺序"
                             dragValue={selection() ? undefined : item().id}
                             style={{ width: 22, height: 36, borderRadius: 8, ...center,
                               cursor: selection() ? "default" : dragSource() === item().id ? "grabbing" : "grab", opacity: selection() ? 0.35 : 1 }}
-                            hoverStyle={{ backgroundColor: dragActive() ? "transparent" : "#FFF0C2" }} pressedStyle={{ backgroundColor: dragActive() ? "transparent" : "#FFE9A8" }}>
-                            <Image src={grip} style={{ width: 16, height: 16, tintColor: "#8A7A62" }} />
+                            hoverStyle={{ backgroundColor: dragActive() ? "transparent" : color("eg-subtle") }} pressedStyle={{ backgroundColor: dragActive() ? "transparent" : color("accent") }}>
+                            <Image src={grip} style={{ width: 16, height: 16, tintColor: color("eg-icon") }} />
                           </View>
                           <View testID={`toggle-${item().id}`} role="checkbox" accessibilityLabel={item().title} accessibilityState={{ checked: checked(item()) }}
-                            style={{ ...action, width: 32 }} hoverStyle={{ backgroundColor: "#FFF0C2" }}
+                            style={{ ...action, width: 32 }} hoverStyle={{ backgroundColor: color("eg-subtle") }}
                             onPress={() => toggle(item())}>
                             <View style={{ ...center, width: 18, height: 18, borderRadius: 6, borderWidth: 1.5,
-                              borderColor: checked(item()) ? yolk : "#BEB29E", backgroundColor: checked(item()) ? yolk : "#FFFFFF" }}>
-                              {checked(item()) && <Text style={{ fontSize: 12 * fontScale(), fontWeight: 800, color: ink }}>✓</Text>}
+                              borderColor: checked(item()) ? color("primary") : color("input"), backgroundColor: checked(item()) ? color("primary") : color("card") }}>
+                              {checked(item()) && <Text style={{ fontSize: 12 * fontScale(), fontWeight: 800, color: color("primary-foreground") }}>✓</Text>}
                             </View>
                           </View>
                           <View testID={`edit-${item().id}`} role="button" accessibilityLabel={`编辑 ${item().title}`}
                             style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 7, cursor: "pointer", borderRadius: 6 }}
-                            hoverStyle={{ backgroundColor: "#FFF4D6" }} onPress={() => edit(item())}>
-                            <Text style={{ fontSize: 14 * fontScale(), numberOfLines: 2, color: item().completed ? "#90887B" : ink,
+                            hoverStyle={{ backgroundColor: color("eg-subtle-hover") }} onPress={() => edit(item())}>
+                            <Text style={{ fontSize: 14 * fontScale(), numberOfLines: 2, color: item().completed ? color("eg-completed") : color("foreground"),
                               textDecorationLine: item().completed ? "line-through" : "none" }}>{`${item().priority ? "! " : ""}${item().title}`}</Text>
-                            {!!label(item()) && <Text testID={`due-label-${item().id}`} style={{ fontSize: 11 * fontScale(), color: isOverdue(item()) ? "#AD392B" : muted, numberOfLines: 2 }}>{label(item())}</Text>}
+                            {!!label(item()) && <Text testID={`due-label-${item().id}`} style={{ fontSize: 11 * fontScale(), color: isOverdue(item()) ? color("destructive") : color("muted-foreground"), numberOfLines: 2 }}>{label(item())}</Text>}
                           </View>
-                          {selection() ? <Text style={{ color: muted, fontSize: 12 }}>{item().completed ? "已完成" : "待办"}</Text> : (
+                          {selection() ? <Text style={{ color: color("muted-foreground"), fontSize: 12 }}>{item().completed ? "已完成" : "待办"}</Text> : (
                           <View style={row}>
                           <Groups compact={() => narrow() || fontScale() > 1.15} groups={groups} selected={() => item().group_uuid} taskId={item().id}
                             dispatch={dispatchGroup} onSelect={uuid => dispatch({ op: "move", id: item().id, group_uuid: uuid })} />
                           <DuePicker todo={item} save={(due_at, options) => dispatch({ op: "schedule", id: item().id, due_at, ...options })} />
                           <View testID={`pin-${item().id}`} role="button" accessibilityLabel={item().pinned ? "取消置顶" : "置顶"}
-                            accessibilityState={{ pressed: item().pinned }} style={{ ...taskIcon, backgroundColor: item().pinned ? "#FFE395" : "transparent" }}
-                            hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => dispatch({ op: "pin", id: item().id, pinned: !item().pinned })}>
-                            <Image src={pin} style={{ width: 17, height: 17, tintColor: item().pinned ? "#805100" : muted }} />
+                            accessibilityState={{ pressed: item().pinned }} style={{ ...taskIcon, backgroundColor: item().pinned ? color("eg-pin") : "transparent" }}
+                            hoverStyle={{ backgroundColor: color("eg-pin-hover") }} onPress={() => dispatch({ op: "pin", id: item().id, pinned: !item().pinned })}>
+                            <Image src={pin} style={{ width: 17, height: 17, tintColor: item().pinned ? color("eg-accent-ink") : color("muted-foreground") }} />
                           </View>
                           <DeleteTask todo={item} remove={remove} />
                           </View>)}
@@ -736,8 +739,8 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                       {dragMarkerRow() === item().id && (
                         <>
                           <View testID="drag-target" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0,
-                            borderRadius: 12, borderWidth: 1, borderColor: "#E7C466", backgroundColor: "#FFEA9A33", pointerEvents: "none" }} />
-                          <View testID="drag-marker" style={{ position: "absolute", left: 10, right: 10, height: 4, borderRadius: 2, backgroundColor: "#C47B00", pointerEvents: "none",
+                            borderRadius: 12, borderWidth: 1, borderColor: color("eg-drag-target-border"), backgroundColor: color("eg-drag-target"), pointerEvents: "none" }} />
+                          <View testID="drag-marker" style={{ position: "absolute", left: 10, right: 10, height: 4, borderRadius: 2, backgroundColor: color("eg-drag-marker"), pointerEvents: "none",
                             top: dragMarkerAfter() ? undefined : -1, bottom: dragMarkerAfter() ? -1 : undefined }} />
                         </>
                       )}
@@ -748,34 +751,38 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                   <DragGhost title={dragGhostTitle} priority={dragGhostPriority} top={dragGhostTop} />
                 )}
                 {visible().length === 0 && (
-                  <View testID="todo-empty" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...center, gap: 10, paddingBottom: 32, backgroundColor: "#FFFBF2" }}>
+                  <View testID="todo-empty" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...center, gap: 10, paddingBottom: 32, backgroundColor: color("background") }}>
                     <Egg />
-                    <Text style={{ color: ink, fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示任务" : query().trim() ? "没有匹配的任务" : filter() === "today" ? "今天和逾期的待办已清空" : filter() === "done" ? "还没有完成的任务" : selected() !== "all" ? "该分组暂无任务" : todos().length ? "待办已清空" : "从第一条待办开始"}</Text>
-                    <Text style={{ color: muted, fontSize: 12 * fontScale() }}>{query().trim() ? "试试其他关键词或筛选条件" : "在上方输入任务，按回车添加"}</Text>
+                    <Text style={{ color: color("foreground"), fontWeight: 600, fontSize: 15 * fontScale() }}>{error() ? "暂时无法显示任务" : query().trim() ? "没有匹配的任务" : filter() === "today" ? "今天和逾期的待办已清空" : filter() === "done" ? "还没有完成的任务" : selected() !== "all" ? "该分组暂无任务" : todos().length ? "待办已清空" : "从第一条待办开始"}</Text>
+                    <Text style={{ color: color("muted-foreground"), fontSize: 12 * fontScale() }}>{query().trim() ? "试试其他关键词或筛选条件" : "在上方输入任务，按回车添加"}</Text>
                   </View>
                 )}
               </View>
             )}
             {deleted() !== null && (
-              <View style={{ ...row, backgroundColor: ink, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 10 }}>
-                <Text style={{ flex: 1, numberOfLines: 1, fontSize: 13 * fontScale(), color: "#FFFFFF" }}>{`已删除「${deleted()?.title}」`}</Text>
+              <View style={{ ...row, backgroundColor: color("eg-toast"), paddingHorizontal: 12, paddingVertical: 5, borderRadius: 10 }}>
+                <Text style={{ flex: 1, numberOfLines: 1, fontSize: 13 * fontScale(), color: color("eg-toast-ink") }}>{`已删除「${deleted()?.title}」`}</Text>
                 <View role="button" testID="undo-delete" style={action} onPress={undo}>
-                  <Text style={{ color: yolk, fontWeight: 700, fontSize: 13 * fontScale() }}>撤销</Text>
+                  <Text style={{ color: color("eg-toast-action"), fontWeight: 700, fontSize: 13 * fontScale() }}>撤销</Text>
                 </View>
                 <View role="button" testID="undo-dismiss" accessibilityLabel="关闭" style={action} onPress={() => deleted.set(null)}>
-                  <Text style={{ color: "#FFFFFF", fontSize: 16 * fontScale() }}>×</Text>
+                  <Text style={{ color: color("eg-toast-ink"), fontSize: 16 * fontScale() }}>×</Text>
                 </View>
               </View>
             )}
           </View>
           {error() !== "" && (
-            <View style={{ ...row, backgroundColor: "#FFEAE2", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 }}>
-              <Text testID="todo-error" style={{ flex: 1, numberOfLines: 2, fontSize: 12 * fontScale(), color: "#993D27" }}>{error()}</Text>
+            <View style={{ ...row, backgroundColor: color("eg-danger-bg"), borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <Text testID="todo-error" style={{ flex: 1, numberOfLines: 2, fontSize: 12 * fontScale(), color: color("eg-danger-ink") }}>{error()}</Text>
               <View testID="todo-reload" role="button" style={action} onPress={reload}>
-                <Text style={{ color: ink, fontSize: 12 * fontScale() }}>重新加载</Text>
+                <Text style={{ color: color("foreground"), fontSize: 12 * fontScale() }}>重新加载</Text>
               </View>
             </View>
           )}
+        </View>
+      {page() === "settings" && (
+        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: color("background") }}>
+          <Settings onClose={closeSettings} />
         </View>
       )}
     </View>

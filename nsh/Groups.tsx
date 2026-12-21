@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { menuState } from "./TaskMenu";
 import { List, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
@@ -12,16 +13,17 @@ export type GroupCommand =
   | { op: "reorder_groups"; uuids: string[] }
   | { op: "delete_group"; uuid: string };
 
-const colors: Record<string, string> = {
-  yellow: "#FFCA42", green: "#79C39C", blue: "#72AEE7", peach: "#EF9979", lavender: "#B19ADD", gray: "#A3A6AB",
-};
-const ink = "#392F21";
+const groupTokens = {
+  yellow: "eg-group-yellow", green: "eg-group-green", blue: "eg-group-blue",
+  peach: "eg-group-peach", lavender: "eg-group-lavender", gray: "eg-group-gray",
+} as const;
 const row = { flexDirection: "row", alignItems: "center", gap: 4 } as const;
 const button = { height: 32, justifyContent: "center", paddingHorizontal: 7, borderRadius: 8, cursor: "pointer" } as const;
-const hover = { backgroundColor: "#FFEDBD" };
+const hover = () => ({ backgroundColor: color("eg-hover") });
 
-function groupColor(color?: string) {
-  return colors[color ?? "gray"] ?? colors.gray;
+function groupColor(name?: string) {
+  const key = name && Object.prototype.hasOwnProperty.call(groupTokens, name) ? name as keyof typeof groupTokens : "gray";
+  return color(groupTokens[key]);
 }
 
 export function Groups(props: {
@@ -79,8 +81,8 @@ export function Groups(props: {
     return (
       <View role="button" testID={typeof id === "string" ? id : id()}
         accessibilityState={{ disabled: disabled() }} onPress={() => { if (!disabled()) press(); }}
-        style={{ ...button, opacity: disabled() ? 0.4 : 1 }} hoverStyle={disabled() ? undefined : hover}>
-        <Text style={{ fontSize: 12 * fontScale(), color: danger ? "#A55641" : ink }}>{label}</Text>
+        style={{ ...button, opacity: disabled() ? 0.4 : 1 }} hoverStyle={disabled() ? undefined : hover()}>
+        <Text style={{ fontSize: 12 * fontScale(), color: danger ? color("eg-danger-ink") : color("foreground") }}>{label}</Text>
       </View>
     );
   }
@@ -98,11 +100,11 @@ export function Groups(props: {
 
   function option(id: string, label: string, uuid: string | null) {
     return (
-      <View role="button" testID={id} onPress={() => choose(uuid)} hoverStyle={hover}
+      <View role="button" testID={id} onPress={() => choose(uuid)} hoverStyle={hover()}
         style={{ ...button, ...row, flex: 1, minWidth: 0, gap: 6, paddingHorizontal: 6,
-          backgroundColor: props.selected() === uuid ? "#FFE9A8" : "transparent" }}>
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: uuid ? colors.yellow : colors.gray }} />
-        <Text style={{ flex: 1, numberOfLines: 1, fontSize: 13 * fontScale(), color: ink }}>{label}</Text>
+          backgroundColor: props.selected() === uuid ? color("accent") : "transparent" }}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: uuid ? groupColor("yellow") : groupColor("gray") }} />
+        <Text style={{ flex: 1, numberOfLines: 1, fontSize: 13 * fontScale(), color: color("foreground") }}>{label}</Text>
       </View>
     );
   }
@@ -111,25 +113,25 @@ export function Groups(props: {
     <Popover open={open()} onOpenChange={e => { manage(null); open.set(e.open); }}
       align={moving ? "end" : "start"} offset={5} margin={10}
       popupStyle={{ width: moving ? 268 : 316, padding: 8, gap: 4, borderRadius: 14, borderWidth: 1,
-        borderColor: "#E9DCC3", backgroundColor: "#FFFCF2DE", backdropFilter: "blur(14px)",
-        boxShadow: "0 6px 18px #50360624" }}
+        borderColor: color("eg-popup-border"), backgroundColor: color("eg-popup"), backdropFilter: "blur(14px)",
+        boxShadow: `0 6px 18px ${color("eg-shadow")}` }}
       trigger={
-        <View role="button" accessibilityLabel={current()?.name ?? (moving ? "移动到分组" : "分组")} testID={moving ? `move-${props.taskId}` : "groups-open"} hoverStyle={hover}
+        <View role="button" accessibilityLabel={current()?.name ?? (moving ? "移动到分组" : "分组")} testID={moving ? `move-${props.taskId}` : "groups-open"} hoverStyle={hover()}
           style={{ ...button, ...row, gap: 6, justifyContent: "flex-start", maxWidth: moving ? 74 : 372,
-            backgroundColor: moving ? "#F8F5EE" : "#FFF2CF" }}>
+            backgroundColor: moving ? color("muted") : color("secondary") }}>
           <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: groupColor(current()?.color) }} />
-          {!props.compact?.() && <Text style={{ flexShrink: 1, numberOfLines: 1, fontSize: 12 * fontScale(), color: ink }}>
+          {!props.compact?.() && <Text style={{ flexShrink: 1, numberOfLines: 1, fontSize: 12 * fontScale(), color: color("foreground") }}>
             {current()?.name ?? (moving ? "分组" : props.selected() === "all" ? "全部分组" : "未分组")}
           </Text>}
-          <Text style={{ color: "#796F60", fontSize: 11 }}>{open() ? "▴" : "▾"}</Text>
+          <Text style={{ color: color("muted-foreground"), fontSize: 11 }}>{open() ? "▴" : "▾"}</Text>
         </View>
       }>
-      {moving && <Text style={{ padding: 5, color: "#796F60", fontSize: 12 * fontScale() }}>移动到分组</Text>}
+      {moving && <Text style={{ padding: 5, color: color("muted-foreground"), fontSize: 12 * fontScale() }}>移动到分组</Text>}
       {/* Keep the two header rows fixed. A toolbar inside the last list item is clipped. */}
       {!moving && managed() ? (
         <View testID="group-management" style={{ gap: 4 }}>
-          <View style={{ ...row, height: 32, paddingLeft: 7, borderRadius: 8, backgroundColor: deleting() ? "#FFEAE2" : "#FFF2CF" }}>
-            <Text style={{ flex: 1, fontSize: 13 * fontScale(), fontWeight: 600, color: ink, numberOfLines: 1 }}>
+          <View style={{ ...row, height: 32, paddingLeft: 7, borderRadius: 8, backgroundColor: deleting() ? color("eg-danger-bg") : color("secondary") }}>
+            <Text style={{ flex: 1, fontSize: 13 * fontScale(), fontWeight: 600, color: color("foreground"), numberOfLines: 1 }}>
               {`${deleting() ? "删除" : "管理"} · ${managed()?.name}`}
             </Text>
             {action("group-done", "完成", () => manage(null))}
@@ -142,7 +144,7 @@ export function Groups(props: {
             </View>
           ) : deleting() ? (
             <View style={row}>
-              <Text style={{ flex: 1, color: ink, fontSize: 12 * fontScale() }}>任务和笔记将移至未分组</Text>
+              <Text style={{ flex: 1, color: color("foreground"), fontSize: 12 * fontScale() }}>任务和笔记将移至未分组</Text>
               {action("group-cancel-delete", "取消", () => deleting.set(null))}
               {action("group-confirm-delete", "确认删除", () => {
                 const uuid = deleting();
@@ -170,19 +172,19 @@ export function Groups(props: {
           numColumns={2} contentStyle={{ columnGap: 4, rowGap: 2 }}
           style={{ height: Math.min(Math.ceil(props.groups().length / 2) * 36, moving ? 144 : 108) }}>
           {item => (
-            <View style={{ borderRadius: 10, paddingVertical: 2, backgroundColor: props.selected() === item().uuid ? "#FFE9A8" : "transparent" }}>
+            <View style={{ borderRadius: 10, paddingVertical: 2, backgroundColor: props.selected() === item().uuid ? color("accent") : "transparent" }}>
               <View style={row}>
                 <View testID={`group-select-${item().id}`} role="button" onPress={() => choose(item().uuid)}
-                  style={{ ...button, ...row, flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 4, paddingHorizontal: 5 }} hoverStyle={hover}>
+                  style={{ ...button, ...row, flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 4, paddingHorizontal: 5 }} hoverStyle={hover()}>
                   <View testID={`group-dot-${item().name}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: groupColor(item().color) }} />
-                  <Text style={{ flex: 1, numberOfLines: 1, color: ink, fontSize: 13 * fontScale(), fontWeight: 600 }}>{item().name}</Text>
+                  <Text style={{ flex: 1, numberOfLines: 1, color: color("foreground"), fontSize: 13 * fontScale(), fontWeight: 600 }}>{item().name}</Text>
                 </View>
                 {!moving && (
                   <View testID={`group-more-${item().id}`} role="button" accessibilityLabel={`管理分组 ${item().name}`}
                     accessibilityState={{ expanded: expanded() === item().uuid }} onPress={() => manage(item().uuid)}
-                    style={{ ...button, width: 24, flexShrink: 0, paddingHorizontal: 0, alignItems: "center", backgroundColor: expanded() === item().uuid ? colors.yellow : "transparent" }}
-                    hoverStyle={expanded() === item().uuid ? undefined : hover}>
-                    <Text style={{ fontSize: 14, color: ink, numberOfLines: 1 }}>•••</Text>
+                    style={{ ...button, width: 24, flexShrink: 0, paddingHorizontal: 0, alignItems: "center", backgroundColor: expanded() === item().uuid ? color("primary") : "transparent" }}
+                    hoverStyle={expanded() === item().uuid ? undefined : hover()}>
+                    <Text style={{ fontSize: 14, color: color("foreground"), numberOfLines: 1 }}>•••</Text>
                   </View>
                 )}
               </View>
@@ -191,13 +193,13 @@ export function Groups(props: {
         </List>
       )}
       {!moving && (
-        <View style={{ ...row, backgroundColor: "#FFFFFF", borderRadius: 10, padding: 5, paddingLeft: 10 }}>
+        <View style={{ ...row, backgroundColor: color("card"), borderRadius: 10, padding: 5, paddingLeft: 10 }}>
           <Input testID="group-input" placeholder={rename() ? "修改分组名称" : "新分组名称"} value={name()}
-            style={{ flex: 1, minWidth: 0, height: 34, color: ink, fontSize: 14 * fontScale() }}
+            style={{ flex: 1, minWidth: 0, height: 34, color: color("foreground"), fontSize: 14 * fontScale() }}
             onChange={e => name.set(e.value)} onSubmit={save} />
           {rename() !== null && action("group-cancel", "取消", reset)}
-          <View role="button" testID={rename() ? "group-save" : "group-create"} style={{ ...button, backgroundColor: colors.yellow }} onPress={save}>
-            <Text style={{ fontSize: 13 * fontScale(), color: ink }}>{rename() ? "保存" : "＋ 新建"}</Text>
+          <View role="button" testID={rename() ? "group-save" : "group-create"} style={{ ...button, backgroundColor: color("primary") }} onPress={save}>
+            <Text style={{ fontSize: 13 * fontScale(), color: color("primary-foreground") }}>{rename() ? "保存" : "＋ 新建"}</Text>
           </View>
         </View>
       )}

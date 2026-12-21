@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { signal, Storage, Text, View, type Bounds } from "nsh";
 import { displays, Window } from "nsh/desktop";
 
@@ -85,13 +86,13 @@ export function WindowSettings(props: { scale: () => number }) {
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text style={{ fontSize: 14 * props.scale(), fontWeight: 700, color: "#392F21" }}>窗口位置与大小</Text>
+        <Text style={{ fontSize: 14 * props.scale(), fontWeight: 700, color: color("foreground") }}>窗口位置与大小</Text>
         <View role="button" testID="window-reset" onPress={resetBounds}
-          style={{ padding: 8, borderRadius: 8, backgroundColor: "#FFF2CF", cursor: "pointer" }}>
-          <Text style={{ color: "#392F21", fontSize: 12 * props.scale() }}>恢复默认布局</Text>
+          style={{ padding: 8, borderRadius: 8, backgroundColor: color("secondary"), cursor: "pointer" }}>
+          <Text style={{ color: color("foreground"), fontSize: 12 * props.scale() }}>恢复默认布局</Text>
         </View>
       </View>
-      <Text style={{ fontSize: 12 * props.scale(), color: "#796F60" }}>{warning() || "拖动标题移动窗口，拖动边缘调整大小。布局自动保存。"}</Text>
+      <Text style={{ fontSize: 12 * props.scale(), color: color("muted-foreground") }}>{warning() || "拖动标题移动窗口，拖动边缘调整大小。布局自动保存。"}</Text>
     </View>
   );
 }

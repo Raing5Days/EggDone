@@ -6,6 +6,7 @@ import icon from "./tray.png";
 import { Panel } from "./Panel";
 import { allTodos, clock, locateRequest, startRuntime } from "./runtime";
 import { loadBounds, minimumSize, panelBounds, saveBounds, trayAnchor, trayTodoId } from "./WindowSettings";
+import { color, themeReady } from "./theme";
 
 function localDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -13,10 +14,10 @@ function localDate(date: Date) {
 
 function about() {
   Window.open(() => (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: "#FFFBF2" }}>
-      <Text style={{ fontSize: 22, fontWeight: 800, color: "#392F21" }}>EggDone · 蛋定 Todo</Text>
-      <Text style={{ fontSize: 14, color: "#796F60" }}>NSH 桌面版 {appInfo().version ?? ""}</Text>
-      <Text style={{ fontSize: 13, color: "#796F60" }}>轻量级托盘待办，支持离线使用</Text>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: color("background") }}>
+      <Text style={{ fontSize: 22, fontWeight: 800, color: color("foreground") }}>EggDone · 蛋定 Todo</Text>
+      <Text style={{ fontSize: 14, color: color("muted-foreground") }}>NSH 桌面版 {appInfo().version ?? ""}</Text>
+      <Text style={{ fontSize: 13, color: color("muted-foreground") }}>轻量级托盘待办，支持离线使用</Text>
     </View>
   ), { id: "about", title: "关于 EggDone", defaultSize: { width: 320, height: 160 }, defaultPosition: "center", resizable: false });
 }
@@ -56,7 +57,7 @@ function App() {
   cleanup(startRuntime());
   const opened = signal(false);
   const ready = signal(false);
-  void loadBounds().then(() => ready.set(true));
+  void Promise.all([loadBounds(), themeReady]).then(() => ready.set(true));
   const initial = computed(panelBounds);
   const addRequest = signal(0);
   const todayRequest = signal(0);
@@ -160,7 +161,7 @@ function App() {
           if (!Window.get("main")?.state()?.focused) hide();
         }, 180);
       }}>
-      {() => <View style={{ flex: 1, backgroundColor: "#FFFBF2" }}>
+      {() => <View style={{ flex: 1, backgroundColor: color("background") }}>
         <View style={{ flex: 1, transform: motion.transform }}>
           <Panel addRequest={addRequest} todayRequest={todayRequest} />
           <ResizeHandles />

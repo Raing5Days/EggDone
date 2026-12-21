@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { cleanup, Image, signal, Text, View } from "nsh";
 import { Input, RichEditor, command, createRichEditor, link, markdown, starterKit, type RichNodeJSON } from "nsh/base";
 import type { Memo, TodoGroup } from "./types";
@@ -10,8 +11,6 @@ import {
   dataUrl, fitImage, imageSize, parseMemoDocument, type ImageDimensions,
 } from "./MemoContent";
 
-const ink = "#392F21";
-const muted = "#796F60";
 const row = { flexDirection: "row", alignItems: "center", gap: 4 } as const;
 
 type SaveStatus = "saved" | "saving" | "error";
@@ -212,30 +211,30 @@ export function MemoEditor(props: MemoEditorProps) {
     <View style={{ gap: 7 }}>
       <View style={{ ...row, gap: 8 }}>
         <Input testID={`memo-title-${id}`} value={title()} placeholder="给笔记起个标题…"
-          style={{ flex: 1, minWidth: 0, height: 30, color: ink, fontSize: 16 * fontScale(), fontWeight: 700, placeholderColor: "#9B907D" }}
+          style={{ flex: 1, minWidth: 0, height: 30, color: color("foreground"), fontSize: 16 * fontScale(), fontWeight: 700, placeholderColor: color("eg-placeholder") }}
           onChange={e => { title.set(Array.from(e.value).slice(0, 200).join("")); schedule(); }} />
         <View testID={`memo-collapse-${id}`} role="button" accessibilityLabel="收起笔记"
-          style={{ height: 26, minWidth: 44, paddingHorizontal: 10, borderRadius: 13, alignItems: "center", justifyContent: "center", cursor: "pointer", backgroundColor: "#F6EEDD" }}
-          hoverStyle={{ backgroundColor: "#FFE8B2" }} onPress={collapse}>
-          <Text style={{ fontSize: 11 * fontScale(), color: muted, fontWeight: 600 }}>收起</Text>
+          style={{ height: 26, minWidth: 44, paddingHorizontal: 10, borderRadius: 13, alignItems: "center", justifyContent: "center", cursor: "pointer", backgroundColor: color("eg-editor-toolbar") }}
+          hoverStyle={{ backgroundColor: color("eg-editor-hover") }} onPress={collapse}>
+          <Text style={{ fontSize: 11 * fontScale(), color: color("muted-foreground"), fontWeight: 600 }}>收起</Text>
         </View>
       </View>
-      <View style={{ height: editorHeight(), borderWidth: 1, borderColor: "#E8DECC", borderRadius: 11, backgroundColor: "#FFFEFA", overflow: "hidden" }}>
+      <View style={{ height: editorHeight(), borderWidth: 1, borderColor: color("eg-editor-border"), borderRadius: 11, backgroundColor: color("eg-editor"), overflow: "hidden" }}>
         <RichEditor editor={session} testID={`memo-editor-${id}`} autoFocus
           placeholder="写点笔记…支持 Markdown 快捷键，粘贴图片或网址"
           pasteMaxSize={4 * 1024 * 1024}
           accessibilityLabel="笔记内容"
           styles={{
             root: { flex: 1, minHeight: 0 },
-            content: { paddingHorizontal: 11, paddingVertical: 9, color: ink, fontSize: bodyFont, lineHeight },
-            caret: { backgroundColor: "#E2A316" },
-            selection: { backgroundColor: "#FFE9A8" },
-            placeholder: { color: "#A39782" },
+            content: { paddingHorizontal: 11, paddingVertical: 9, color: color("foreground"), fontSize: bodyFont, lineHeight },
+            caret: { backgroundColor: color("eg-focus") },
+            selection: { backgroundColor: color("accent") },
+            placeholder: { color: color("eg-placeholder") },
             nodes: {
               paragraph: { marginBottom: 5 },
               heading: { fontWeight: 700, fontSize: 17 * fontScale(), lineHeight: Math.round(24 * fontScale()), marginBottom: 5 },
-              blockquote: { borderLeftWidth: 3, borderLeftColor: "#E6C66E", paddingLeft: 9, color: "#695F51", marginBottom: 5 },
-              codeBlock: { backgroundColor: "#F5F0E4", borderRadius: 7, padding: 9, fontSize: 13 * fontScale(), fontFamily: "Consolas, monospace" },
+              blockquote: { borderLeftWidth: 3, borderLeftColor: color("eg-quote-border"), paddingLeft: 9, color: color("eg-note-text"), marginBottom: 5 },
+              codeBlock: { backgroundColor: color("eg-code-bg"), borderRadius: 7, padding: 9, fontSize: 13 * fontScale(), fontFamily: "Consolas, monospace" },
               bulletList: { paddingLeft: 18 },
               orderedList: { paddingLeft: 18 },
             },
@@ -244,9 +243,9 @@ export function MemoEditor(props: MemoEditorProps) {
               italic: { fontStyle: "italic" },
               underline: { textDecorationLine: "underline" },
               strike: { textDecorationLine: "line-through" },
-              code: { fontFamily: "Consolas, monospace", backgroundColor: "#F3EBDD", color: "#8A4517" },
-              highlight: { backgroundColor: "#FFE9A8" },
-              link: { color: "#1B6CB5", textDecorationLine: "underline" },
+              code: { fontFamily: "Consolas, monospace", backgroundColor: color("eg-code-bg"), color: color("eg-code-ink") },
+              highlight: { backgroundColor: color("accent") },
+              link: { color: color("eg-link"), textDecorationLine: "underline" },
             },
           }}
           onContentSizeChange={e => {
@@ -256,22 +255,22 @@ export function MemoEditor(props: MemoEditorProps) {
           onPasteFiles={({ paste }) => pasteFiles(paste)} />
       </View>
       {notice() !== "" && (
-        <Text testID={`memo-notice-${id}`} role="alert" style={{ fontSize: 11 * fontScale(), color: "#AD392B" }}>{notice()}</Text>
+        <Text testID={`memo-notice-${id}`} role="alert" style={{ fontSize: 11 * fontScale(), color: color("destructive") }}>{notice()}</Text>
       )}
       <View style={{ ...row, gap: 5, paddingTop: 1 }}>
         <Groups compact={() => props.narrow() || fontScale() > 1.15} groups={props.groups}
           selected={() => groupUuid()} taskId={id} dispatch={props.dispatchGroup}
           onSelect={uuid => onMove(uuid)} />
         <View style={{ flex: 1 }} />
-        <Text testID={`memo-status-${id}`} style={{ fontSize: 11 * fontScale(), color: status() === "error" ? "#AD392B" : muted }}>{statusLabel()}</Text>
+        <Text testID={`memo-status-${id}`} style={{ fontSize: 11 * fontScale(), color: status() === "error" ? color("destructive") : color("muted-foreground") }}>{statusLabel()}</Text>
         <View testID={`memo-pin-${id}`} role="button" accessibilityLabel={pinned() ? "取消置顶" : "置顶笔记"}
-          accessibilityState={{ pressed: pinned() }} style={{ ...taskIcon, backgroundColor: pinned() ? "#FFE395" : "transparent" }}
-          hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={onPin}>
-          <Image src={pin} style={{ width: 17, height: 17, tintColor: pinned() ? "#805100" : muted }} />
+          accessibilityState={{ pressed: pinned() }} style={{ ...taskIcon, backgroundColor: pinned() ? color("eg-pin") : "transparent" }}
+          hoverStyle={{ backgroundColor: color("eg-pin-hover") }} onPress={onPin}>
+          <Image src={pin} style={{ width: 17, height: 17, tintColor: pinned() ? color("eg-accent-ink") : color("muted-foreground") }} />
         </View>
         <View testID={`memo-delete-${id}`} role="button" accessibilityLabel="删除笔记"
-          style={taskIcon} hoverStyle={{ backgroundColor: "#FFE9E2" }} onPress={onRemove}>
-          <Image src={trash} style={{ width: 17, height: 17, tintColor: "#B55946" }} />
+          style={taskIcon} hoverStyle={{ backgroundColor: color("eg-danger-hover") }} onPress={onRemove}>
+          <Image src={trash} style={{ width: 17, height: 17, tintColor: color("eg-danger-icon") }} />
         </View>
       </View>
     </View>

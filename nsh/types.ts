@@ -21,6 +21,9 @@ export interface Todo {
   repeat_series_uuid: string | null;
 }
 
+export type ThemeId = "egg" | "moss" | "mist";
+export type ThemeMode = "light" | "dark" | "system";
+
 export type RepeatRule = "daily" | "weekly" | "monthly" | "weekdays";
 export type RepeatDeleteScope = "single" | "series";
 export type RepeatEditScope = "single" | "future";

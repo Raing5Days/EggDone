@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { computed, Text, View } from "nsh";
 import { Todos } from "eggdone-native";
 import type { Todo, TodoGroup } from "./types";
@@ -26,11 +27,11 @@ export function quickPreview(draft: () => string, groups: () => TodoGroup[]) {
 export function QuickHelp() {
   const examples: string[] = JSON.parse(Todos.dispatch('{"op":"syntax"}'));
   return <View style={{ gap: 6 }}>
-    <Text style={{ color: "#392F21", fontWeight: 700, fontSize: 15 }}>快捷输入与本地接口</Text>
-    <Text style={{ color: "#796F60", fontSize: 13 }}>用空格分开各项。! 标记重要，# 指定已有分组。点“用原文”跳过解析。</Text>
-    {Array.isArray(examples) && examples.slice(0, 5).map(example => <Text style={{ color: "#704800", fontSize: 13 }}>{example}</Text>)}
-    <Text style={{ color: "#796F60", fontSize: 13 }}>方向键选择任务，空格切换完成状态，回车编辑。拖动标题可在同类任务内排序。</Text>
-    <Text style={{ color: "#392F21", fontSize: 13 }}>命令行　eggdone-cli schema</Text>
-    <Text style={{ color: "#392F21", fontSize: 13 }}>MCP　eggdone-cli mcp --stdio</Text>
+    <Text style={{ color: color("foreground"), fontWeight: 700, fontSize: 15 }}>快捷输入与本地接口</Text>
+    <Text style={{ color: color("muted-foreground"), fontSize: 13 }}>用空格分开各项。! 标记重要，# 指定已有分组。点“用原文”跳过解析。</Text>
+    {Array.isArray(examples) && examples.slice(0, 5).map(example => <Text style={{ color: color("eg-accent-ink"), fontSize: 13 }}>{example}</Text>)}
+    <Text style={{ color: color("muted-foreground"), fontSize: 13 }}>方向键选择任务，空格切换完成状态，回车编辑。拖动标题可在同类任务内排序。</Text>
+    <Text style={{ color: color("foreground"), fontSize: 13 }}>命令行　eggdone-cli schema</Text>
+    <Text style={{ color: color("foreground"), fontSize: 13 }}>MCP　eggdone-cli mcp --stdio</Text>
   </View>;
 }

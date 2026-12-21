@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { QuickHelp } from "./QuickAdd";
 import { WindowSettings } from "./WindowSettings";
 import { Startup } from "./Startup";
@@ -7,6 +8,7 @@ import { Shortcut } from "./Shortcut";
 import { Input } from "nsh/base";
 import { busy, deleteCredentials, failed, reloadSettings, save, settings, status, syncNow, testConnection } from "./sync";
 import type { SyncSettings, SaveSyncSettings } from "./sync";
+import { ThemeSettings } from "./ThemeSettings";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
 
@@ -17,9 +19,8 @@ function editableSettings(saved: SyncSettings | null): SaveSyncSettings {
     allowHttp: saved?.allowHttp ?? false, accessKey: null, secretKey: null,
   };
 }
-const ink = "#392F21", muted = "#796F60", line = "#EDE5D6", danger = "#AD392B";
 const row = { flexDirection: "row", alignItems: "center", gap: 6 } as const;
-const card = { padding: 12, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: line, backgroundColor: "#FFFFFF" };
+const card = () => ({ padding: 12, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: color("border"), backgroundColor: color("card") });
 const button = { justifyContent: "center", alignItems: "center", height: 32, borderRadius: 8, cursor: "pointer" } as const;
 const size = (n: number) => Math.round(n * fontScale());
 
@@ -92,9 +93,9 @@ export function Settings(props: { onClose: () => void }) {
 
   function choice(id: string, label: string, selected: () => boolean, press: () => void) {
     return (
-      <View testID={id} role="button" onPress={press} style={{ ...button, flex: 1, backgroundColor: selected() ? "#FFE9A8" : "#F8F5EE" }}
-        hoverStyle={{ backgroundColor: "#FFEDBD" }}>
-        <Text style={{ color: selected() ? ink : muted, fontSize: size(12), fontWeight: selected() ? 700 : 400 }}>{label}</Text>
+      <View testID={id} role="button" onPress={press} style={{ ...button, flex: 1, backgroundColor: selected() ? color("accent") : color("muted") }}
+        hoverStyle={{ backgroundColor: color("eg-hover") }}>
+        <Text style={{ color: selected() ? color("foreground") : color("muted-foreground"), fontSize: size(12), fontWeight: selected() ? 700 : 400 }}>{label}</Text>
       </View>
     );
   }
@@ -103,10 +104,10 @@ export function Settings(props: { onClose: () => void }) {
     return (
       <View testID={`sync-${key}`} role="button" onPress={() => change({ [key]: !form()[key] })}
         style={{ ...row, minHeight: 28, cursor: "pointer" }}>
-        <Text style={{ flex: 1, fontSize: size(13), color: key === "allowHttp" ? danger : ink }}>{label}</Text>
+        <Text style={{ flex: 1, fontSize: size(13), color: key === "allowHttp" ? color("destructive") : color("foreground") }}>{label}</Text>
         <View style={{ ...row, width: 36, height: 21, padding: 3, borderRadius: 11,
-          justifyContent: form()[key] ? "flex-end" : "flex-start", backgroundColor: form()[key] ? "#FFCA42" : "#DCD6CA" }}>
-          <View style={{ width: 15, height: 15, borderRadius: 8, backgroundColor: "#FFFFFF" }} />
+          justifyContent: form()[key] ? "flex-end" : "flex-start", backgroundColor: form()[key] ? color("primary") : color("eg-switch-off") }}>
+          <View style={{ width: 15, height: 15, borderRadius: 8, backgroundColor: color("eg-thumb") }} />
         </View>
       </View>
     );
@@ -115,11 +116,11 @@ export function Settings(props: { onClose: () => void }) {
   function field(key: "endpoint" | "region" | "bucket" | "objectKey" | "accessKey" | "secretKey", label: string, hint: string) {
     return (
       <View style={{ gap: 4, flexGrow: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: size(12), color: muted }}>{label}</Text>
-        <View style={{ ...row, paddingHorizontal: 9, borderRadius: 8, borderColor: line, borderWidth: 1, backgroundColor: "#FFFDF8" }}
-          focusWithinStyle={{ borderColor: "#DE9C0B" }}>
+        <Text style={{ fontSize: size(12), color: color("muted-foreground") }}>{label}</Text>
+        <View style={{ ...row, paddingHorizontal: 9, borderRadius: 8, borderColor: color("border"), borderWidth: 1, backgroundColor: color("eg-field") }}
+          focusWithinStyle={{ borderColor: color("ring") }}>
           <Input testID={`sync-${key}`} value={form()[key] ?? ""} placeholder={hint} readonly={locked()} masked={key === "secretKey"}
-            style={{ height: 32, flex: 1, minWidth: 0, color: ink, fontSize: size(13), placeholderColor: "#968B79" }}
+            style={{ height: 32, flex: 1, minWidth: 0, color: color("foreground"), fontSize: size(13), placeholderColor: color("eg-placeholder") }}
             onChange={e => change(key === "endpoint" ? { endpoint: e.value, allowHttp: false } : { [key]: e.value })} />
         </View>
       </View>
@@ -129,40 +130,41 @@ export function Settings(props: { onClose: () => void }) {
   function action(id: string, label: string, enabled: () => boolean, press: () => void, destructive = false) {
     return (
       <View testID={`sync-${id}`} role="button" onPress={() => { if (enabled()) press(); }}
-        style={{ ...button, flex: 1, opacity: enabled() ? 1 : 0.5, backgroundColor: destructive ? "#FDEDE7" : id === "save" ? "#FFCA42" : "#FFF2CF" }}>
-        <Text style={{ fontSize: size(12), fontWeight: 700, color: destructive ? danger : ink }}>{label}</Text>
+        style={{ ...button, flex: 1, opacity: enabled() ? 1 : 0.5, backgroundColor: destructive ? color("eg-danger-bg") : id === "save" ? color("primary") : color("secondary") }}>
+        <Text style={{ fontSize: size(12), fontWeight: 700, color: destructive ? color("destructive") : id === "save" ? color("primary-foreground") : color("foreground") }}>{label}</Text>
       </View>
     );
   }
 
   return (
-    <View testID="settings" style={{ flex: 1, backgroundColor: "#FFFBF2" }}>
+    <View testID="settings" style={{ flex: 1, backgroundColor: color("background") }}>
       <View desktop={{ windowDrag: true }} style={{ ...row, paddingHorizontal: 16, paddingVertical: 10, gap: 12 }}>
-        <View testID="settings-back" role="button" onPress={props.onClose} style={{ ...button, paddingHorizontal: 12, backgroundColor: "#FFF2CF" }}
-          hoverStyle={{ backgroundColor: "#FFE6A0" }}>
-          <Text style={{ color: ink, fontSize: size(13) }}>‹ 返回</Text>
+        <View testID="settings-back" role="button" onPress={props.onClose} style={{ ...button, paddingHorizontal: 12, backgroundColor: color("secondary") }}
+          hoverStyle={{ backgroundColor: color("eg-button-hover") }}>
+          <Text style={{ color: color("foreground"), fontSize: size(13) }}>‹ 返回</Text>
         </View>
-        <Text style={{ color: ink, fontSize: size(18), fontWeight: 800 }}>设置</Text>
+        <Text style={{ color: color("foreground"), fontSize: size(18), fontWeight: 800 }}>设置</Text>
       </View>
       <Scroll testID="settings-scroll" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 16, paddingBottom: 20, gap: 12 }}>
-        <View style={card}>
-          <Text style={{ color: ink, fontWeight: 700, fontSize: size(14) }}>字号</Text>
+        <ThemeSettings scale={fontScale} />
+        <View style={card()}>
+          <Text style={{ color: color("foreground"), fontWeight: 700, fontSize: size(14) }}>字号</Text>
           <View style={row}>
             {([1, 1.15, 1.3] as const).map((scale, i) => choice(`font-${scale}`, ["标准", "较大", "大"][i], () => fontScale() === scale,
               () => { fontScale.set(scale); scalePref.write(String(scale)); }))}
           </View>
-          <Text style={{ color: ink, fontWeight: 700, fontSize: size(14) }}>默认筛选</Text>
+          <Text style={{ color: color("foreground"), fontWeight: 700, fontSize: size(14) }}>默认筛选</Text>
           <View style={row}>
             {(["all", "active", "today", "done", "last"] as const).map((mode, i) => choice(`default-${mode}`, ["全部", "待办", "今天", "已完成", "上次"][i],
               () => defaultFilter() === mode, () => { defaultFilter.set(mode); filterPref.write(mode); }))}
           </View>
           <Shortcut scale={fontScale} />
-          {!!storageError() && <Text style={{ color: danger, fontSize: size(12) }}>{storageError()}</Text>}
+          {!!storageError() && <Text style={{ color: color("destructive"), fontSize: size(12) }}>{storageError()}</Text>}
         </View>
-        <View style={card}>
+        <View style={card()}>
           <View style={row}>
-            <Text style={{ flex: 1, color: ink, fontSize: size(16), fontWeight: 800 }}>云同步</Text>
-            <Text style={{ color: muted, fontSize: size(12) }}>AWS S3 / MinIO</Text>
+            <Text style={{ flex: 1, color: color("foreground"), fontSize: size(16), fontWeight: 800 }}>云同步</Text>
+            <Text style={{ color: color("muted-foreground"), fontSize: size(12) }}>AWS S3 / MinIO</Text>
           </View>
           {!settings() && failed() && <View style={row}>{action("reload", "重新读取配置", () => !busy(), reloadSettings)}</View>}
           {toggle("enabled", "启用同步（自动同步任务和分组）")}
@@ -174,11 +176,11 @@ export function Settings(props: { onClose: () => void }) {
           </View>
           {field("objectKey", "对象路径 · Object Key", "eggdone/todos.json")}
           {toggle("pathStyle", "路径式访问（MinIO 常用）")}
-          <View style={{ height: 1, backgroundColor: line }} />
-          {!!settings()?.credentialsConfigured && <Text style={{ color: muted, fontSize: size(12) }}>已保存凭据，两项均留空可沿用原密钥</Text>}
+          <View style={{ height: 1, backgroundColor: color("border") }} />
+          {!!settings()?.credentialsConfigured && <Text style={{ color: color("muted-foreground"), fontSize: size(12) }}>已保存凭据，两项均留空可沿用原密钥</Text>}
           {field("accessKey", "访问密钥 · Access Key", "Access Key ID")}
           {field("secretKey", "私密密钥 · Secret Key", "Secret Access Key")}
-          <Text testID="sync-status" style={{ fontSize: size(12), color: warning() || failed() ? danger : muted }}>
+          <Text testID="sync-status" style={{ fontSize: size(12), color: warning() || failed() ? color("destructive") : color("muted-foreground") }}>
             {warning() || (busy() ? status() || "处理中…" : failed() ? status() : !settings() ? "正在读取同步配置…" : draft() ? "有未保存的更改，请先保存再测试或同步" : status() || (ready() ? "配置已保存" : "请先填写并保存同步配置"))}
           </Text>
           <View style={row}>
@@ -188,7 +190,7 @@ export function Settings(props: { onClose: () => void }) {
           </View>
           {!!settings()?.credentialsConfigured && (confirming() ? (
             <View style={{ gap: 8 }}>
-              <Text style={{ color: danger, fontSize: size(12) }}>删除本机凭据后，需重新填写密钥才能同步。</Text>
+              <Text style={{ color: color("destructive"), fontSize: size(12) }}>删除本机凭据后，需重新填写密钥才能同步。</Text>
               <View style={row}>
                 {action("cancel", "取消", () => !busy(), () => confirming.set(false))}
                 {action("confirm", "确认删除", () => !locked(), async () => { if (await deleteCredentials()) confirming.set(false); }, true)}
@@ -196,9 +198,9 @@ export function Settings(props: { onClose: () => void }) {
             </View>
           ) : <View style={row}>{action("delete", "删除本机凭据", () => !locked(), () => confirming.set(true), true)}</View>)}
         </View>
-        <View style={card}><WindowSettings scale={fontScale} /><Startup scale={fontScale} /></View>
+        <View style={card()}><WindowSettings scale={fontScale} /><Startup scale={fontScale} /></View>
         <DataSettings scale={fontScale} />
-        <View style={card}><QuickHelp /></View>
+        <View style={card()}><QuickHelp /></View>
       </Scroll>
     </View>
   );

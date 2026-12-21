@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { effect, Image, List, signal, Text, View, type JSX } from "nsh";
 import type { Memo, TodoGroup } from "./types";
 import pin from "./pin.svg";
@@ -8,9 +9,6 @@ import { memoPreview } from "./MemoContent";
 import { fontScale } from "./Settings";
 import { taskIcon } from "./TaskMenu";
 
-const ink = "#392F21";
-const muted = "#796F60";
-const line = "#EDE5D6";
 const row = { flexDirection: "row", alignItems: "center" } as const;
 
 export interface MemosProps {
@@ -36,23 +34,23 @@ function MemoRow(props: MemosProps & { item: () => Memo }) {
     <View testID={`memo-${props.item().id}`}
       style={{ paddingHorizontal: props.expanded() === props.item().id ? 10 : 7, paddingVertical: props.expanded() === props.item().id ? 10 : 6,
         minHeight: props.expanded() === props.item().id ? undefined : 50, gap: 5, borderWidth: 1,
-        borderColor: props.expanded() === props.item().id ? "#E0CD9E" : props.item().pinned ? "#F2D587" : line,
+        borderColor: props.expanded() === props.item().id ? color("eg-selected-border") : props.item().pinned ? color("eg-pinned-border") : color("border"),
         borderRadius: props.expanded() === props.item().id ? 14 : 12,
-        backgroundColor: props.item().pinned ? (props.expanded() === props.item().id ? "#FFF9EA" : "#FFF6D9") : "#FFFFFF" }}>
+        backgroundColor: props.item().pinned ? (props.expanded() === props.item().id ? color("eg-pinned-expanded") : color("eg-pinned")) : color("card") }}>
       {props.expanded() === props.item().id ? (
         <MemoEditor memo={props.item} groups={props.groups} dispatchGroup={props.dispatchGroup} narrow={props.narrow}
           save={props.save} move={props.move} pin={props.pin} remove={props.remove}
           collapse={() => props.setExpanded(null)} />
       ) : (
         <View style={{ ...row, gap: 4 }}>
-          <View style={{ width: 3, alignSelf: "stretch", marginVertical: 3, borderRadius: 2, backgroundColor: props.item().pinned ? "#E2A316" : "#ECE0C8" }} />
+          <View style={{ width: 3, alignSelf: "stretch", marginVertical: 3, borderRadius: 2, backgroundColor: props.item().pinned ? color("eg-focus") : color("eg-pin-line") }} />
           <View testID={`memo-open-${props.item().id}`} role="button" accessibilityLabel={`打开笔记 ${titleOf(props.item())}`}
             onPress={() => props.setExpanded(props.item().id)}
             style={{ flex: 1, minWidth: 0, paddingHorizontal: 5, paddingVertical: 4, borderRadius: 7, cursor: "pointer" }}
-            hoverStyle={{ backgroundColor: "#FFF4D6" }}>
-            <Text style={{ fontSize: 14 * fontScale(), fontWeight: 700, color: ink, numberOfLines: 1 }}>{titleOf(props.item())}</Text>
+            hoverStyle={{ backgroundColor: color("eg-subtle-hover") }}>
+            <Text style={{ fontSize: 14 * fontScale(), fontWeight: 700, color: color("foreground"), numberOfLines: 1 }}>{titleOf(props.item())}</Text>
             <Text testID={`memo-preview-${props.item().id}`}
-              style={{ fontSize: 12 * fontScale(), lineHeight: Math.round(17 * fontScale()), color: muted, numberOfLines: 2 }}>
+              style={{ fontSize: 12 * fontScale(), lineHeight: Math.round(17 * fontScale()), color: color("muted-foreground"), numberOfLines: 2 }}>
               {memoPreview(props.item().content) || "暂无内容，点击编辑"}
             </Text>
           </View>
@@ -61,13 +59,13 @@ function MemoRow(props: MemosProps & { item: () => Memo }) {
             onSelect={uuid => props.move(props.item(), uuid)} />
           <View testID={`memo-pin-${props.item().id}`} role="button" accessibilityLabel={props.item().pinned ? "取消置顶" : "置顶笔记"}
             accessibilityState={{ pressed: props.item().pinned }}
-            style={{ ...taskIcon, backgroundColor: props.item().pinned ? "#FFE395" : "transparent" }}
-            hoverStyle={{ backgroundColor: "#FFE8A0" }} onPress={() => props.pin(props.item())}>
-            <Image src={pin} style={{ width: 17, height: 17, tintColor: props.item().pinned ? "#805100" : muted }} />
+            style={{ ...taskIcon, backgroundColor: props.item().pinned ? color("eg-pin") : "transparent" }}
+            hoverStyle={{ backgroundColor: color("eg-pin-hover") }} onPress={() => props.pin(props.item())}>
+            <Image src={pin} style={{ width: 17, height: 17, tintColor: props.item().pinned ? color("eg-accent-ink") : color("muted-foreground") }} />
           </View>
           <View testID={`memo-delete-${props.item().id}`} role="button" accessibilityLabel="删除笔记"
-            style={taskIcon} hoverStyle={{ backgroundColor: "#FFE9E2" }} onPress={() => props.remove(props.item())}>
-            <Image src={trash} style={{ width: 17, height: 17, tintColor: "#B55946" }} />
+            style={taskIcon} hoverStyle={{ backgroundColor: color("eg-danger-hover") }} onPress={() => props.remove(props.item())}>
+            <Image src={trash} style={{ width: 17, height: 17, tintColor: color("eg-danger-icon") }} />
           </View>
         </View>
       )}

@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { menuState, taskIcon } from "./TaskMenu";
 import { computed, Image, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
@@ -8,10 +9,9 @@ import clock from "./clock.svg";
 const pad = (n: number) => String(n).padStart(2, "0");
 const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const local = (d: Date) => `${day(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const ink = "#392F21", muted = "#796F60", gold = "#FFCA42";
 const row = { flexDirection: "row", alignItems: "center" } as const;
 const button = { alignItems: "center", justifyContent: "center", height: 28, borderRadius: 8, cursor: "pointer" } as const;
-const hover = { backgroundColor: "#FFEDBD" };
+const hover = () => ({ backgroundColor: color("eg-hover") });
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 
 type Reminder = ReminderChoice | "due" | "snooze10" | "later";
@@ -125,10 +125,10 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
     if (props.save(due, { reminder_at: at, repeat_rule: repeat(), scope: scope() })) open.set(false);
   }
   function option(id: string, label: string, active: () => boolean, choose: () => void) {
-    return <View role="button" testID={`due-${id}`} accessibilityLabel={label} hoverStyle={hover}
-      style={{ ...button, flex: 1, backgroundColor: active() ? "#FFF0C2" : "transparent" }}
+    return <View role="button" testID={`due-${id}`} accessibilityLabel={label} hoverStyle={hover()}
+      style={{ ...button, flex: 1, backgroundColor: active() ? color("eg-subtle") : "transparent" }}
       onPress={() => { choose(); error.set(""); }}>
-      <Text style={{ fontSize: 13, color: active() ? "#986000" : ink, fontWeight: active() ? 700 : 400 }}>{label}</Text>
+      <Text style={{ fontSize: 13, color: active() ? color("eg-accent-ink") : color("foreground"), fontWeight: active() ? 700 : 400 }}>{label}</Text>
     </View>;
   }
   function reminderOption(value: Reminder, label: string) {
@@ -139,7 +139,7 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
   }
   function timeField(id: string, label: string, field: typeof hour, width = 40) {
     return <Input testID={`due-${id}`} accessibilityLabel={label} value={field()} selectTextOnFocus
-      style={{ width, height: 28, textAlign: "center", fontSize: 14, color: ink, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#EADCC1", borderRadius: 7 }}
+      style={{ width, height: 28, textAlign: "center", fontSize: 14, color: color("foreground"), backgroundColor: color("card"), borderWidth: 1, borderColor: color("eg-control-border"), borderRadius: 7 }}
       onChange={e => { field.set(e.value); error.set(""); }} onSubmit={() => submit()} />;
   }
   function cell(index: number) {
@@ -148,20 +148,20 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
     const current = () => day(date()) === today();
     return (
       <View role="button" testID={`due-day-${day(date())}`} accessibilityLabel={day(date())}
-        onPress={() => select(date())} hoverStyle={hover}
-        style={{ ...button, width: 36, height: 24, borderWidth: 1, borderColor: current() ? "#E9AB21" : "transparent",
-          backgroundColor: active() ? gold : "transparent" }}>
+        onPress={() => select(date())} hoverStyle={hover()}
+        style={{ ...button, width: 36, height: 24, borderWidth: 1, borderColor: current() ? color("eg-date-selected") : "transparent",
+          backgroundColor: active() ? color("primary") : "transparent" }}>
         <Text style={{ fontSize: 12, fontWeight: active() || current() ? 700 : 400,
-          color: date().getMonth() === month().getMonth() ? ink : "#B6AE9F" }}>{date().getDate()}</Text>
+          color: active() ? color("primary-foreground") : date().getMonth() === month().getMonth() ? color("foreground") : color("muted-foreground") }}>{date().getDate()}</Text>
       </View>
     );
   }
   return (
     <Popover open={open()} onOpenChange={e => toggle(e.open)} align="end" offset={4} margin={6}
-      popupStyle={{ width: 274, padding: 10, borderWidth: 1, borderColor: "#E9DCC3", backgroundColor: "#FFFCF2F5", backdropFilter: "blur(14px)", borderRadius: 14, boxShadow: "0 6px 18px #50360624" }}
+      popupStyle={{ width: 274, padding: 10, borderWidth: 1, borderColor: color("eg-popup-border"), backgroundColor: color("popover"), backdropFilter: "blur(14px)", borderRadius: 14, boxShadow: `0 6px 18px ${color("eg-shadow")}` }}
       trigger={<View testID={`due-${props.todo().id}`} role="button" accessibilityLabel="设置预计完成时间"
-        style={{ ...taskIcon, backgroundColor: dueLabel(props.todo()) ? "#FFF0C2" : "transparent" }} hoverStyle={hover}>
-        <Image src={clock} style={{ width: 17, height: 17, tintColor: dueLabel(props.todo()) ? "#986000" : muted }} />
+        style={{ ...taskIcon, backgroundColor: dueLabel(props.todo()) ? color("eg-subtle") : "transparent" }} hoverStyle={hover()}>
+        <Image src={clock} style={{ width: 17, height: 17, tintColor: dueLabel(props.todo()) ? color("eg-accent-ink") : color("muted-foreground") }} />
       </View>}>
       <View style={{ ...row, gap: 4, marginBottom: 4 }}>
         {option("tab-date", "日期", () => tab() === "date", () => tab.set("date"))}
@@ -170,12 +170,12 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
       </View>
       {tab() === "date" && <View>
         <View style={{ ...row, justifyContent: "space-between" }}>
-          <View role="button" testID="due-prev" accessibilityLabel="上个月" style={{ ...button, width: 32 }} hoverStyle={hover} onPress={() => changeMonth(-1)}><Text style={{ fontSize: 19, color: ink }}>‹</Text></View>
-          <Text style={{ fontWeight: 700, color: ink, fontSize: 14 }}>{`${month().getFullYear()}年${month().getMonth() + 1}月`}</Text>
-          <View role="button" testID="due-next" accessibilityLabel="下个月" style={{ ...button, width: 32 }} hoverStyle={hover} onPress={() => changeMonth(1)}><Text style={{ fontSize: 19, color: ink }}>›</Text></View>
+          <View role="button" testID="due-prev" accessibilityLabel="上个月" style={{ ...button, width: 32 }} hoverStyle={hover()} onPress={() => changeMonth(-1)}><Text style={{ fontSize: 19, color: color("foreground") }}>‹</Text></View>
+          <Text style={{ fontWeight: 700, color: color("foreground"), fontSize: 14 }}>{`${month().getFullYear()}年${month().getMonth() + 1}月`}</Text>
+          <View role="button" testID="due-next" accessibilityLabel="下个月" style={{ ...button, width: 32 }} hoverStyle={hover()} onPress={() => changeMonth(1)}><Text style={{ fontSize: 19, color: color("foreground") }}>›</Text></View>
         </View>
         <View style={{ ...row, height: 22 }}>
-          {weekdays.map(label => <Text style={{ width: 36, textAlign: "center", fontSize: 11, color: muted }}>{label}</Text>)}
+          {weekdays.map(label => <Text style={{ width: 36, textAlign: "center", fontSize: 11, color: color("muted-foreground") }}>{label}</Text>)}
         </View>
         {[0, 1, 2, 3, 4, 5].map(week => <View style={row}>{weekdays.map((_, i) => cell(week * 7 + i))}</View>)}
       </View>}
@@ -194,10 +194,10 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
           {reminderOption("later", "今天晚些时候")}
         </View>
         {reminder() === "custom" && <View style={{ gap: 6 }}>
-          <Text style={{ color: muted, fontSize: 12 }}>提醒日期（YYYY-MM-DD）和时间</Text>
+          <Text style={{ color: color("muted-foreground"), fontSize: 12 }}>提醒日期（YYYY-MM-DD）和时间</Text>
           <View style={{ ...row, gap: 6 }}>
             {timeField("reminder-date", "提醒日期", customDay, 132)}
-            {timeField("reminder-hour", "提醒小时", customHour)}<Text style={{ color: ink }}>:</Text>{timeField("reminder-minute", "提醒分钟", customMinute)}
+            {timeField("reminder-hour", "提醒小时", customHour)}<Text style={{ color: color("foreground") }}>:</Text>{timeField("reminder-minute", "提醒分钟", customMinute)}
           </View>
         </View>}
       </View>}
@@ -212,23 +212,23 @@ export function DuePicker(props: { todo: () => Todo; save: (value: number | null
           {repeatOption("monthly", "每月")}
         </View>
         {!!props.todo().repeat_rule && <View style={{ gap: 6, marginTop: 10 }}>
-          <Text style={{ color: muted, fontSize: 12 }}>修改范围</Text>
+          <Text style={{ color: color("muted-foreground"), fontSize: 12 }}>修改范围</Text>
           <View style={{ ...row, gap: 4 }}>
             {option("scope-single", "仅本次", () => scope() === "single", () => scope.set("single"))}
             {option("scope-future", "本次及以后", () => scope() === "future", () => scope.set("future"))}
           </View>
         </View>}
       </View>}
-      <View style={{ ...row, height: 39, gap: 5, marginTop: 4, borderTopWidth: 1, borderColor: "#EDE5D6" }}>
-        <Text style={{ flex: 1, fontSize: 12, color: error() ? "#A55641" : muted }}>{error() || `预计完成  ${selected().slice(5).replace("-", "/")}`}</Text>
-        {timeField("hour", "小时", hour)}<Text style={{ color: ink }}>:</Text>{timeField("minute", "分钟", minute)}
+      <View style={{ ...row, height: 39, gap: 5, marginTop: 4, borderTopWidth: 1, borderColor: color("border") }}>
+        <Text style={{ flex: 1, fontSize: 12, color: error() ? color("eg-danger-ink") : color("muted-foreground") }}>{error() || `预计完成  ${selected().slice(5).replace("-", "/")}`}</Text>
+        {timeField("hour", "小时", hour)}<Text style={{ color: color("foreground") }}>:</Text>{timeField("minute", "分钟", minute)}
       </View>
       <View style={{ ...row, gap: 4 }}>
-        <View role="button" testID="due-today" style={{ ...button, width: 46 }} hoverStyle={hover} onPress={() => quick(0)}><Text style={{ color: ink, fontSize: 13 }}>今天</Text></View>
-        <View role="button" testID="due-tomorrow" style={{ ...button, width: 46 }} hoverStyle={hover} onPress={() => quick(1)}><Text style={{ color: ink, fontSize: 13 }}>明天</Text></View>
+        <View role="button" testID="due-today" style={{ ...button, width: 46 }} hoverStyle={hover()} onPress={() => quick(0)}><Text style={{ color: color("foreground"), fontSize: 13 }}>今天</Text></View>
+        <View role="button" testID="due-tomorrow" style={{ ...button, width: 46 }} hoverStyle={hover()} onPress={() => quick(1)}><Text style={{ color: color("foreground"), fontSize: 13 }}>明天</Text></View>
         <View style={{ flex: 1 }} />
-        {!!dueLabel(props.todo()) && !props.todo().repeat_rule && <View role="button" testID="due-clear" style={{ ...button, width: 44 }} hoverStyle={hover} onPress={() => submit(true)}><Text style={{ color: "#A55641", fontSize: 13 }}>清除</Text></View>}
-        <View role="button" testID="due-save" style={{ ...button, width: 58, backgroundColor: gold }} onPress={() => submit()}><Text style={{ color: ink, fontWeight: 700, fontSize: 13 }}>保存</Text></View>
+        {!!dueLabel(props.todo()) && !props.todo().repeat_rule && <View role="button" testID="due-clear" style={{ ...button, width: 44 }} hoverStyle={hover()} onPress={() => submit(true)}><Text style={{ color: color("eg-danger-ink"), fontSize: 13 }}>清除</Text></View>}
+        <View role="button" testID="due-save" style={{ ...button, width: 58, backgroundColor: color("primary") }} onPress={() => submit()}><Text style={{ color: color("primary-foreground"), fontWeight: 700, fontSize: 13 }}>保存</Text></View>
       </View>
     </Popover>
   );
