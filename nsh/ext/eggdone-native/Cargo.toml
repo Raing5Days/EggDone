@@ -28,6 +28,7 @@ rust-s3 = { version = "0.37.2", default-features = false, features = ["tokio-rus
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.55"
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
 tauri-winrt-notification = "0.7.2"
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 

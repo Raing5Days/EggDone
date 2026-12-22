@@ -6,9 +6,9 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 
 ## 当前发布
 
-当前公开稳定版本是 [EggDone NSH 1.0.11](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.11)，基于 NSH 0.10.1。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
+当前公开稳定版本是 [EggDone NSH 1.0.12](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.12)，基于 NSH 0.10.1。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
 
-本版本已通过 `pnpm release:check`，其中 NSH 测试为 `98/98`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
+本版本已通过 `pnpm release:check`，其中 NSH 测试为 `103/103`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
 
 ## 功能
 
@@ -92,6 +92,8 @@ package/latest.json.sig
 `release:package` 完成本地打包后，仍需发布 GitHub Release 才能提供在线更新。先创建 `nsh-<版本>` 草稿 Release，将 `latest.json`、`latest.json.sig`、桌面更新归档、桌面 ZIP 和 CLI ZIP 分别上传为顶层附件，安装器生成后也一并上传。核对附件齐全后再公开发布，并将该稳定版本设为 GitHub Latest。
 
 应用从 `https://github.com/Raing5Days/EggDone/releases/latest/download/latest.json` 及同目录的签名读取更新信息，清单内的归档 URL 固定指向 `releases/download/nsh-<版本>/`。发布后需验证清单和签名返回 HTTP 200，并下载归档核对大小与 SHA-256。只有本地清单或 ZIP 内含有清单时，线上更新入口仍不可用。
+
+设置页检查更新时，按钮显示“正在检查…”并禁用，离开设置后再进入也保留该状态。Windows 上已有官方更新窗口时，再次点击会尝试聚焦该窗口，下载和安装继续在原窗口进行。
 
 桌面应用和本地服务是两个独立进程，共享同一应用数据目录和 SQLite 数据库。需要命令行、MCP 或 HTTP 控制时分发独立的 CLI 工具 ZIP。HTTP 服务默认关闭，第三方程序需要显式执行 `eggdone-cli.exe http` 并使用 Bearer token。工具 ZIP 中的 `NSH_CLI.md` 包含三种入口的调用说明。
 

@@ -9,7 +9,7 @@ import { Input } from "nsh/base";
 import { busy, deleteCredentials, failed, reloadSettings, save, settings, status, syncNow, testConnection } from "./sync";
 import type { SyncSettings, SaveSyncSettings } from "./sync";
 import { ThemeSettings } from "./ThemeSettings";
-import { promptForUpdate } from "nsh/updater";
+import { checkingUpdate, checkUpdate, updateError } from "./updates";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
 
@@ -154,8 +154,12 @@ export function Settings(props: { onClose: () => void }) {
             <Text style={{ color: color("muted-foreground"), fontSize: size(12) }}>NSH 安全更新</Text>
           </View>
           <View style={row}>
-            {action("check-update", "检查更新", () => true, () => { void promptForUpdate({ quiet: false, locale: "zh-CN" }); })}
+            <View testID="sync-check-update" role="button" disabled={checkingUpdate()} onPress={() => { void checkUpdate(); }}
+              style={{ ...button, flex: 1, opacity: checkingUpdate() ? 0.5 : 1, backgroundColor: color("secondary") }}>
+              <Text style={{ fontSize: size(12), fontWeight: 700, color: color("foreground") }}>{checkingUpdate() ? "正在检查…" : "检查更新"}</Text>
+            </View>
           </View>
+          {!!updateError() && <Text role="alert" style={{ color: color("destructive"), fontSize: size(12) }}>{updateError()}</Text>}
         </View>
         <View style={card()}>
           <Text style={{ color: color("foreground"), fontWeight: 700, fontSize: size(14) }}>字号</Text>
