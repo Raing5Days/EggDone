@@ -4,7 +4,7 @@
 
 ## 构建和试用
 
-在仓库根目录用 PowerShell 执行。`pnpm cli:build` 会从 Cargo 报告的实际输出位置更新 `eggdone-core/target/release/eggdone-cli.exe`。CLI、MCP 和 HTTP 服务都在这个文件中，通过命令参数选择入口。`pnpm release:package` 会在 Windows x64 上先完成完整检查，再把 `EggDone.exe`、`eggdone-cli.exe` 和本说明打包到 `package/EggDone-<版本>-windows-x64.zip`。以下示例使用临时目录，便于独立试用。
+在仓库根目录用 PowerShell 执行。`pnpm cli:build` 会从 Cargo 报告的实际输出位置更新 `eggdone-core/target/release/eggdone-cli.exe`。CLI、MCP 和 HTTP 服务都在这个文件中，通过命令参数选择入口。`pnpm release:package` 会在 Windows x64 上先完成完整检查，分别生成 NSH 官方桌面发行物和 `package/EggDone-CLI-<版本>-windows-x64.zip`。该 CLI ZIP 包含 `eggdone-cli.exe`、README、许可证、本文档、SHA-256 校验和及发布清单。使用 Inno Setup 6 构建的桌面安装器支持选择安装目录，桌面目录 ZIP 可直接解压运行。以下示例使用临时目录，便于独立试用。
 
 ```powershell
 pnpm cli:build
@@ -21,6 +21,8 @@ $id = $task.uuid
 ```
 
 完成试用后在同一个 PowerShell 中执行 `Remove-Item Env:EGGDONE_NSH_TEST_DIR` 恢复常规目录。默认目录为 `dirs::data_dir()` 下的 `com.eggdone.desktop.nsh`，Windows 通常为 `%APPDATA%\com.eggdone.desktop.nsh`。`EGGDONE_NSH_DATA_DIR` 可覆盖目录，`EGGDONE_NSH_TEST_DIR` 优先级最高。与 NSH 共享数据时请确保两个进程的目录设置一致。
+
+CLI 工具 ZIP 与桌面发行物分开发布。CLI、MCP、HTTP 三种入口仍共用一个 `eggdone-cli.exe`。桌面端使用 NSH 官方目录结构和 updater 发布资产，首次安装可以在 Windows 安装向导更改目标路径，升级会默认使用当前安装路径。
 
 ## 命令
 
