@@ -21,7 +21,7 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 - 「笔记」视图：与任务共享分组，支持折叠列表、Markdown 编辑、粘贴图片和自动保存
 - 外观：蛋黄、苔绿、雾蓝三种主题，各自支持浅色、深色和跟随系统；偏好保存在本机
 - 设置页：字号、默认筛选、快捷键、窗口行为、JSON 导入导出、SQLite 快照备份，以及 AWS S3 / MinIO 任务与分组同步（密钥存入系统凭据库）
-- 独立 `eggdone-cli` 与本地 MCP 服务，可在托盘进程退出时读写同一数据库
+- 独立 `eggdone-cli`、本地 MCP 服务和可选的 loopback HTTP API，可在托盘进程退出时读写同一数据库。HTTP 服务默认关闭，需显式启动并使用 Bearer token
 - 鸿蒙移动版可通过[华为应用市场](https://appgallery.huawei.com/app/detail?id=com.eggdone.todo&channelId=SHARE&source=appshare)获取，数据可与桌面端通过 S3 / MinIO 同步
 
 ## 任务与协作
@@ -58,13 +58,30 @@ pnpm nsh:dev
 pnpm nsh:check      # 检查原生扩展和 TSX
 pnpm nsh:test       # 在临时数据库运行无界面测试
 pnpm nsh:build      # 构建 QuickJS 应用包
-pnpm nsh:exe        # 生成单文件 package/nsh/EggDone.exe（需 Windows SDK）
-pnpm core:check     # 检查 eggdone-core 的格式和测试
-pnpm cli:build      # 构建独立命令行与本地 MCP 服务
-pnpm release:check  # 发布前完整检查
+pnpm nsh:exe         # 生成单文件 package/nsh/EggDone.exe（需 Windows SDK）
+pnpm core:check      # 检查 eggdone-core 的格式和测试
+pnpm cli:build       # 构建 eggdone-cli.exe，包含 CLI、MCP 和 HTTP 三种入口
+pnpm release:check   # 发布前检查核心、CLI 和 NSH
+pnpm release:package # Windows x64 构建并打包 EggDone.exe 与 eggdone-cli.exe
 ```
 
 `pnpm nsh:exe` 生成单文件 `package/nsh/EggDone.exe`，只需分发这个文件。首次启动会在 `%LOCALAPPDATA%\com.eggdone.desktop.nsh\images` 缓存图标。请先从托盘退出开发版，以免同时占用快捷键。
+
+`pnpm release:package` 会先执行 `release:check`，然后构建 `EggDone.exe` 和包含 CLI、MCP、HTTP 入口的 `eggdone-cli.exe`，生成以下发布产物：
+
+```text
+package/EggDone-1.0.10-windows-x64/
+├─ EggDone.exe
+├─ eggdone-cli.exe
+├─ NSH_CLI.md
+├─ README.md
+├─ LICENSE
+├─ SHA256SUMS.txt
+└─ RELEASE-MANIFEST.json
+package/EggDone-1.0.10-windows-x64.zip
+```
+
+桌面应用和本地服务是两个独立进程，共享同一应用数据目录和 SQLite 数据库。只使用桌面应用时分发 `EggDone.exe` 即可，需要命令行、MCP 或 HTTP 控制时同时分发 `eggdone-cli.exe`。HTTP 服务默认关闭，第三方程序需要显式执行 `eggdone-cli.exe http` 并使用 Bearer token。发布包中的 `NSH_CLI.md` 包含 CLI、MCP 和 HTTP 的调用说明。
 
 ### 代码结构
 

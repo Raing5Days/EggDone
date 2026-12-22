@@ -12,7 +12,8 @@
     "cli:build": "node scripts/build-cli.mjs",
     "cargo:fast": "node scripts/nsh.mjs cargo",
     "core:check": "cargo fmt --manifest-path eggdone-core/Cargo.toml -- --check && cargo test --manifest-path eggdone-core/Cargo.toml",
-    "release:check": "pnpm core:check && pnpm nsh:check && pnpm nsh:test && pnpm nsh:build"
+    "release:check": "pnpm core:check && pnpm cli:build && pnpm nsh:check && pnpm nsh:test && pnpm nsh:build",
+    "release:package": "node scripts/release-package.mjs"
   },
   "license": "MIT"
 }

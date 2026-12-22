@@ -31,7 +31,8 @@ export function QuickHelp() {
     <Text style={{ color: color("muted-foreground"), fontSize: 13 }}>用空格分开各项。! 标记重要，# 指定已有分组。点“用原文”跳过解析。</Text>
     {Array.isArray(examples) && examples.slice(0, 5).map(example => <Text style={{ color: color("eg-accent-ink"), fontSize: 13 }}>{example}</Text>)}
     <Text style={{ color: color("muted-foreground"), fontSize: 13 }}>方向键选择任务，空格切换完成状态，回车编辑。拖动标题可在同类任务内排序。</Text>
-    <Text style={{ color: color("foreground"), fontSize: 13 }}>命令行　eggdone-cli schema</Text>
-    <Text style={{ color: color("foreground"), fontSize: 13 }}>MCP　eggdone-cli mcp --stdio</Text>
+    <Text style={{ color: color("foreground"), fontSize: 13 }}>命令行　eggdone-cli schema（供脚本调用）</Text>
+    <Text style={{ color: color("foreground"), fontSize: 13 }}>MCP　eggdone-cli mcp --stdio（供 AI 客户端调用）</Text>
+    <Text style={{ color: color("foreground"), fontSize: 13 }}>HTTP　eggdone-cli http（供本机第三方自动化使用）</Text>
   </View>;
 }
