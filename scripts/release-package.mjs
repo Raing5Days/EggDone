@@ -39,6 +39,8 @@ const desktopArchive = resolve(process.env.EGGDONE_RELEASE_DESKTOP_ARCHIVE || jo
 const installer = resolve(process.env.EGGDONE_RELEASE_INSTALLER || join(defaultPackageDir, `EggDone-${version}-windows-x64-setup.exe`));
 const key = resolve(process.env.EGGDONE_UPDATE_KEY || join(process.env.LOCALAPPDATA ?? tmpdir(), 'EggDone', 'release-keys', 'update.secret'));
 const ns = join(root, 'node_modules', '.eggdone-cargo', 'nsh', 'bin', 'nsh.exe');
+// Git Bash can put GNU tar first on PATH, which interprets drive letters as remote hosts.
+const tar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
 const isccCandidates = [
   ...((process.env.PATH ?? '').split(';').filter(Boolean).map(dir => join(dir, 'ISCC.exe'))),
   join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Inno Setup 6', 'ISCC.exe'),
@@ -153,8 +155,8 @@ try {
     files: cliFiles, sha256: cliHashes,
   }, null, 2)}\n`);
 
-  execFileSync('tar.exe', ['-a', '-c', '-f', archive, '-C', dirname(output), basename(output)], { cwd: root, stdio: 'inherit' });
-  execFileSync('tar.exe', ['-a', '-c', '-f', cliArchive, '-C', dirname(cliOutput), basename(cliOutput)], { cwd: root, stdio: 'inherit' });
+  execFileSync(tar, ['-a', '-c', '-f', archive, '-C', dirname(output), basename(output)], { cwd: root, stdio: 'inherit' });
+  execFileSync(tar, ['-a', '-c', '-f', cliArchive, '-C', dirname(cliOutput), basename(cliOutput)], { cwd: root, stdio: 'inherit' });
   console.log(`Built ${output}`);
   console.log(`Built ${archive}`);
   if (existsSync(installer)) console.log(`Built ${installer}`);
