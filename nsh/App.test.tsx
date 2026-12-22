@@ -150,6 +150,9 @@ test("settings expose only available preferences and reject unconfirmed HTTP", a
   expect(app.texts()).toContain("显示 / 隐藏面板快捷键");
   await app.waitUntil(() => !app.texts().includes("正在注册快捷键…"));
   expect(app.texts()).toContain("Ctrl + Shift + E");
+  expect(app.texts()).toContain("命令行　eggdone-cli schema（供脚本调用）");
+  expect(app.texts()).toContain("MCP　eggdone-cli mcp --stdio（供 AI 客户端调用）");
+  expect(app.texts()).toContain("HTTP　eggdone-cli http（供本机第三方自动化使用）");
   await app.press("shortcut-input");
   expect(app.texts()).toContain("请按组合键…");
   // Headless keyboard.press runs keymap commands only. The Windows driver

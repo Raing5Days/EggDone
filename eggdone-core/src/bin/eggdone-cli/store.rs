@@ -7,7 +7,7 @@ use eggdone_core::{db, quick, schedule, todos::*};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::{fs, path::PathBuf};
 
-fn directory() -> Result<PathBuf, String> {
+pub fn directory() -> Result<PathBuf, String> {
     env::var_os("EGGDONE_NSH_TEST_DIR")
         .or_else(|| env::var_os("EGGDONE_NSH_DATA_DIR"))
         .filter(|dir| !dir.is_empty())
@@ -29,8 +29,11 @@ fn optional(args: &Value, key: &str) -> Option<String> {
 }
 
 pub fn execute(name: &str, args: &Value, write: bool) -> Output {
-    let dir = directory()?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    execute_at(&directory()?, name, args, write)
+}
+
+pub fn execute_at(dir: &std::path::Path, name: &str, args: &Value, write: bool) -> Output {
+    fs::create_dir_all(dir).map_err(|error| format!("无法创建数据目录：{error}"))?;
     // A fresh connection scopes temporary guards to exactly one invocation.
     let mut c = db::open(&dir.join("eggdone.sqlite3")).map_err(sql)?;
     if !write {

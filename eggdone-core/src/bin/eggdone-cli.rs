@@ -1,5 +1,7 @@
 #[path = "eggdone-cli/catalog.rs"]
 mod catalog;
+#[path = "eggdone-cli/http.rs"]
+mod http;
 #[path = "eggdone-cli/mcp.rs"]
 mod mcp;
 #[path = "eggdone-cli/store.rs"]
@@ -10,10 +12,14 @@ use std::{env, process::ExitCode};
 
 type Output = Result<Value, String>;
 
-fn run(name: &str, args: Value) -> Output {
+pub(crate) fn run(name: &str, args: Value) -> Output {
+    run_at(&store::directory()?, name, args)
+}
+
+pub(crate) fn run_at(directory: &std::path::Path, name: &str, args: Value) -> Output {
     let spec = catalog::find(name)?;
     spec.validate(&args)?;
-    store::execute(name, &args, spec.write)
+    store::execute_at(directory, name, &args, spec.write)
 }
 
 fn cli(args: Vec<String>) -> Output {
@@ -64,6 +70,15 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
+        };
+    }
+    if args.first().is_some_and(|arg| arg == "http") {
+        return match http::serve(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("HTTP 服务失败：{error}");
+                ExitCode::FAILURE
+            }
         };
     }
     match cli(args) {

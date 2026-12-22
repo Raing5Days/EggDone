@@ -1,10 +1,10 @@
-# EggDone NSH 本地命令行与 MCP
+# EggDone NSH 本地命令行、MCP 与 HTTP
 
-`eggdone-cli` 是一个独立的 Rust 程序。普通命令和 MCP stdio 共用任务操作、快速输入语法和 NSH 的 `eggdone.sqlite3`。无需启动桌面程序即可读写本地任务。程序不访问网络、系统凭据或云端配置。成功写入后，它会在数据库旁写入 `sync-request`，由运行中的 NSH 处理同步。标记写入失败时本地更改仍然有效，诊断信息输出到 stderr。
+`eggdone-cli.exe` 是一个独立的 Rust 程序，包含普通 CLI、MCP stdio 和可选 HTTP 服务三种入口。三种入口共用任务操作、快速输入语法和 NSH 的 `eggdone.sqlite3`。无需启动桌面程序即可读写本地任务。程序不访问网络、系统凭据或云端配置。成功写入后，它会在数据库旁写入 `sync-request`，由运行中的 NSH 处理同步。标记写入失败时本地更改仍然有效，诊断信息输出到 stderr。
 
 ## 构建和试用
 
-在仓库根目录用 PowerShell 执行。`pnpm cli:build` 会从 Cargo 报告的实际输出位置更新 `eggdone-core/target/release/` 下的可执行文件，已有 MCP 配置可继续使用这个固定路径。以下示例使用临时目录，便于独立试用。
+在仓库根目录用 PowerShell 执行。`pnpm cli:build` 会从 Cargo 报告的实际输出位置更新 `eggdone-core/target/release/eggdone-cli.exe`。CLI、MCP 和 HTTP 服务都在这个文件中，通过命令参数选择入口。`pnpm release:package` 会在 Windows x64 上先完成完整检查，再把 `EggDone.exe`、`eggdone-cli.exe` 和本说明打包到 `package/EggDone-<版本>-windows-x64.zip`。以下示例使用临时目录，便于独立试用。
 
 ```powershell
 pnpm cli:build
@@ -44,6 +44,56 @@ $id = $task.uuid
 写命令可传 `--request-id`，建议每次新操作生成一个 UUID。重试时复用原命令、参数和请求标识。程序在同一数据库的 `cli_requests` 表中持久保存请求和结果，不自动过期。重复请求返回原结果，改动参数会报 `REQUEST_ID_CONFLICT`。若写入已经提交且完整响应尚未缓存，重试会返回 `{"applied":true,"uuid":"…"}`。请勿在请求标识、标题或备注中写入密钥。
 
 修改已有记录时可传 `--expected-updated-at`，值取自上次读取的 `updated_at`。遇到 `CONFLICT` 应重新读取并核对变更。版本精度与核心一致，为毫秒。
+
+## 本机 HTTP API
+
+HTTP 服务默认关闭。只有明确执行 `eggdone-cli http` 后才会监听端口。服务仅接受 loopback 连接，不允许绑定局域网地址，也不启用 CORS。按 `Ctrl+C` 停止服务，停止后不会留下监听端口。
+
+默认地址为 `127.0.0.1:0`，系统会为本次进程选择随机端口。固定端口时使用 `--bind 127.0.0.1:8765`。首次启动会生成 Bearer token，并在 stderr 中显示一次。配置文件保存在应用数据目录的 `http-api.json`，文件中只保存 token 的 SHA-256 哈希。遗失 token 时先停止服务，再删除该文件并重新启动以生成新的 token。配置文件由当前用户独占访问。
+
+```powershell
+pnpm cli:build
+$egg = (Resolve-Path .\eggdone-core\target\release\eggdone-cli.exe).Path
+$env:EGGDONE_NSH_TEST_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+$token = 'replace-with-at-least-32-random-characters'
+
+# 在一个 PowerShell 窗口保持服务运行
+& $egg http --bind 127.0.0.1:8765 --token $token
+```
+
+在另一个 PowerShell 窗口调用服务。
+
+```powershell
+$headers = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod 'http://127.0.0.1:8765/health' -Headers $headers
+Invoke-RestMethod 'http://127.0.0.1:8765/v1/tools' -Headers $headers
+
+$body = @{
+  api_version = 'v1'
+  name = 'add'
+  request_id = ([guid]::NewGuid().ToString())
+  arguments = @{ input = '! 明天 10:30 HTTP 创建的任务' }
+} | ConvertTo-Json -Depth 5
+Invoke-RestMethod 'http://127.0.0.1:8765/v1/tools/call' -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+```
+
+同一个接口也可以用 `curl.exe` 调用。
+
+```powershell
+curl.exe -H "Authorization: Bearer $token" http://127.0.0.1:8765/health
+curl.exe -H "Authorization: Bearer $token" http://127.0.0.1:8765/v1/tools
+curl.exe -X POST http://127.0.0.1:8765/v1/tools/call `
+  -H "Authorization: Bearer $token" -H 'Content-Type: application/json' `
+  --data-raw '{"api_version":"v1","name":"list","arguments":{"completed":false,"limit":10}}'
+```
+
+HTTP 接口使用与 CLI、MCP 相同的工具目录和参数校验。版本化调用使用 `api_version`、`name`、`arguments`，写操作可以在外层增加 `request_id`。成功响应形如 `{"api_version":"v1","data":...}`。失败响应形如 `{"error":{"code":"INVALID_ARGUMENT","message":"…"}}`。`GET /health` 用于检查服务，`GET /v1/tools` 返回能力目录，`POST /v1/tools/call` 执行单个工具，`POST /v1/batch` 顺序执行最多 16 个调用，`GET /v1/errors` 返回稳定错误码和 HTTP 状态码映射。
+
+请求体上限为 64 KiB，最多同时处理 16 个请求。服务每分钟最多处理 120 个请求，其中 POST 请求最多 60 个。写入仍使用 SQLite 的忙等待设置处理跨进程并发，成功写入后会写入 `sync-request`，运行中的 NSH 会按现有同步流程刷新。数据库不可用时返回 `DATABASE_UNAVAILABLE` 和 `503`。HTTP 服务不会记录 token、标题或备注内容。
+
+CLI 适合脚本和一次性命令，MCP stdio 适合受信任的本地 AI 客户端，HTTP 适合需要长期连接本机端口的自动化程序。三种入口共享工具目录、参数校验、SQLite 数据库、幂等 request-id 和版本冲突语义。HTTP 只在显式启动期间可用，调用方应处理服务停止和 `401`、`409`、`429`、`503` 等错误。
+
+完成试用后执行 `Remove-Item Env:EGGDONE_NSH_TEST_DIR` 恢复常规目录。与 NSH 共享数据时请确保两个进程使用相同的数据目录。
 
 ## MCP 客户端配置
 
