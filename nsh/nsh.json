@@ -1,10 +1,14 @@
 {
   "name": "EggDone",
   "id": "com.eggdone.desktop.nsh",
-  "version": "1.0.10",
-  "build": 7,
+  "version": "1.0.11",
+  "build": 8,
   "singleInstance": true,
   "appearance": "light",
+  "updater": {
+    "github": "Raing5Days/EggDone",
+    "publicKey": "DtD7NzRO33uF5G1/1GxMyleEVKiIQb9Fq8d4wdmmWRU="
+  },
   "capabilities": {
     "application": true,
     "windows": true,

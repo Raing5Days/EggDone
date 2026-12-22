@@ -6,9 +6,9 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 
 ## 当前发布
 
-当前稳定版本是 [EggDone NSH 1.0.10](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.10)，基于 NSH 0.10.1，面向 Windows x64 提供单文件下载：[EggDone.exe](https://github.com/Raing5Days/EggDone/releases/download/nsh-1.0.10/EggDone.exe)。
+当前公开稳定版本是 [EggDone NSH 1.0.11](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.11)，基于 NSH 0.10.1。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
 
-本版本已完成 `pnpm release:check`、`90/90` NSH 测试和真实 Windows 拖拽验收。拖拽预览已移出虚拟化列表单元，原位置无效插入点和跨任务闪烁均已修复。Release 资产 SHA-256：`F4DD5BEB67B3316251276D9B5EE6E5986BD4AEB355FB93C5F52FD3CE1411AD40`。
+本版本已通过 `pnpm release:check`，其中 NSH 测试为 `98/98`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
 
 ## 功能
 
@@ -62,33 +62,45 @@ pnpm nsh:exe         # 生成单文件 package/nsh/EggDone.exe（需 Windows SDK
 pnpm core:check      # 检查 eggdone-core 的格式和测试
 pnpm cli:build       # 构建 eggdone-cli.exe，包含 CLI、MCP 和 HTTP 三种入口
 pnpm release:check   # 发布前检查核心、CLI 和 NSH
-pnpm release:package # Windows x64 构建并打包 EggDone.exe 与 eggdone-cli.exe
+pnpm release:package # 构建 NSH 桌面目录包、安装器、更新归档和独立 CLI ZIP
 ```
 
-`pnpm nsh:exe` 生成单文件 `package/nsh/EggDone.exe`，只需分发这个文件。首次启动会在 `%LOCALAPPDATA%\com.eggdone.desktop.nsh\images` 缓存图标。请先从托盘退出开发版，以免同时占用快捷键。
+`pnpm nsh:exe` 仍用于开发期生成单文件 `package/nsh/EggDone.exe`，不作为后续桌面版唯一发行物。首次启动会在 `%LOCALAPPDATA%\com.eggdone.desktop.nsh\images` 缓存图标。请先从托盘退出开发版，以免同时占用快捷键。
 
-`pnpm release:package` 会先执行 `release:check`，然后构建 `EggDone.exe` 和包含 CLI、MCP、HTTP 入口的 `eggdone-cli.exe`，生成以下发布产物：
+`pnpm release:package` 会先执行 `release:check`，再构建 NSH 官方 Windows 目录包、安装器、桌面更新归档和 CLI 工具 ZIP。运行前需要仓库外的 updater 私钥。私钥默认位于 `%LOCALAPPDATA%\EggDone\release-keys\update.secret`，也可通过 `EGGDONE_UPDATE_KEY` 指定。可用 `EGGDONE_RELEASE_NOTES` 提供本次发布说明。安装器 EXE 需要 Inno Setup 6 的 `ISCC.exe`。若未安装，脚本会输出完整桌面 ZIP、updater 归档和 CLI ZIP，并跳过安装器 EXE。输出包括：
 
 ```text
-package/EggDone-1.0.10-windows-x64/
+package/EggDone-<版本>-windows-x64/
 ├─ EggDone.exe
-├─ eggdone-cli.exe
-├─ NSH_CLI.md
-├─ README.md
-├─ LICENSE
-├─ SHA256SUMS.txt
-└─ RELEASE-MANIFEST.json
-package/EggDone-1.0.10-windows-x64.zip
+├─ latest.json
+├─ latest.json.sig
+└─ nsh/
+   ├─ app.json
+   ├─ bundle.nshc
+   ├─ assets/
+   └─ runtime/ 等 NSH 资源
+package/EggDone-<版本>-windows-x64.zip
+package/EggDone-<版本>-windows-x64-setup.exe
+package/EggDone-<版本>-windows-x86_64.zip
+package/EggDone-CLI-<版本>-windows-x64.zip
+package/latest.json
+package/latest.json.sig
 ```
 
-桌面应用和本地服务是两个独立进程，共享同一应用数据目录和 SQLite 数据库。只使用桌面应用时分发 `EggDone.exe` 即可，需要命令行、MCP 或 HTTP 控制时同时分发 `eggdone-cli.exe`。HTTP 服务默认关闭，第三方程序需要显式执行 `eggdone-cli.exe http` 并使用 Bearer token。发布包中的 `NSH_CLI.md` 包含 CLI、MCP 和 HTTP 的调用说明。
+安装器会显示目标目录页，首次安装可以选择路径。升级时会预填现有安装目录，用户仍可调整。NSH updater 会在应用现有目录中更新。请使用独立的应用目录，例如 `D:\EggDone\App`，避免把源码仓库、备份或其他个人文件放在安装目录内，更新时该目录的应用内容会被替换。目录 ZIP 可自行解压运行。
+
+`release:package` 完成本地打包后，仍需发布 GitHub Release 才能提供在线更新。先创建 `nsh-<版本>` 草稿 Release，将 `latest.json`、`latest.json.sig`、桌面更新归档、桌面 ZIP 和 CLI ZIP 分别上传为顶层附件，安装器生成后也一并上传。核对附件齐全后再公开发布，并将该稳定版本设为 GitHub Latest。
+
+应用从 `https://github.com/Raing5Days/EggDone/releases/latest/download/latest.json` 及同目录的签名读取更新信息，清单内的归档 URL 固定指向 `releases/download/nsh-<版本>/`。发布后需验证清单和签名返回 HTTP 200，并下载归档核对大小与 SHA-256。只有本地清单或 ZIP 内含有清单时，线上更新入口仍不可用。
+
+桌面应用和本地服务是两个独立进程，共享同一应用数据目录和 SQLite 数据库。需要命令行、MCP 或 HTTP 控制时分发独立的 CLI 工具 ZIP。HTTP 服务默认关闭，第三方程序需要显式执行 `eggdone-cli.exe http` 并使用 Bearer token。工具 ZIP 中的 `NSH_CLI.md` 包含三种入口的调用说明。
 
 ### 代码结构
 
 - `nsh/`：NSH 应用界面与测试，主入口 `nsh/App.tsx`、`nsh/Panel.tsx`
 - `nsh/ext/eggdone-native/`：NSH 原生扩展（SQLite 任务接口、桌面集成、同步、备份）
 - `eggdone-core/`：界面无关的 Rust 核心和 `eggdone-cli`
-- `scripts/`：NSH 工具链包装、单文件构建与 CLI 构建脚本
+- `scripts/`：NSH 工具链包装、单文件构建、CLI 构建与多发行物打包脚本
 - `docs/NSH_CLI.md`：命令行与 MCP 协议说明
 
 项目当前只维护 NSH 原生 TSX + Rust 扩展架构；旧的 Svelte/Tauri 桌面壳已从当前主线移除。

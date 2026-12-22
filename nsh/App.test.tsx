@@ -143,6 +143,8 @@ test("create, complete, reopen, delete and restore a task", async () => {
 test("settings expose only available preferences and reject unconfirmed HTTP", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows" });
   await app.press("settings-open");
+  expect(app.texts()).toContain("应用更新");
+  expect(app.texts()).toContain("检查更新");
   expect(app.texts()).toContain("字号");
   expect(app.texts()).toContain("默认筛选");
   expect(app.texts()).toContain("今天");

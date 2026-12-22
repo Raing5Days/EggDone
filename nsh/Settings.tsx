@@ -9,6 +9,7 @@ import { Input } from "nsh/base";
 import { busy, deleteCredentials, failed, reloadSettings, save, settings, status, syncNow, testConnection } from "./sync";
 import type { SyncSettings, SaveSyncSettings } from "./sync";
 import { ThemeSettings } from "./ThemeSettings";
+import { promptForUpdate } from "nsh/updater";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
 
@@ -147,6 +148,15 @@ export function Settings(props: { onClose: () => void }) {
       </View>
       <Scroll testID="settings-scroll" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 16, paddingBottom: 20, gap: 12 }}>
         <ThemeSettings scale={fontScale} />
+        <View style={card()}>
+          <View style={row}>
+            <Text style={{ flex: 1, color: color("foreground"), fontWeight: 700, fontSize: size(14) }}>应用更新</Text>
+            <Text style={{ color: color("muted-foreground"), fontSize: size(12) }}>NSH 安全更新</Text>
+          </View>
+          <View style={row}>
+            {action("check-update", "检查更新", () => true, () => { void promptForUpdate({ quiet: false, locale: "zh-CN" }); })}
+          </View>
+        </View>
         <View style={card()}>
           <Text style={{ color: color("foreground"), fontWeight: 700, fontSize: size(14) }}>字号</Text>
           <View style={row}>
