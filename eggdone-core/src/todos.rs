@@ -1,9 +1,12 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use chrono::Datelike;
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::db::{device_id, now_millis};
-use crate::schedule::{local_date_from_timestamp, timestamp_for_local_date};
+use crate::schedule::{
+    local_date_from_timestamp, next_repeat_due_date, parse_date, timestamp_for_local_date,
+};
 
 const TODO_NOTE_MAX_CHARS: usize = 1000;
 
@@ -253,10 +256,12 @@ pub fn delete_group_in_connection(
     connection: &mut Connection,
     uuid: &str,
 ) -> Result<TodoGroup, String> {
-    let uuid = normalize_existing_group_uuid(connection, uuid)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    let uuid = normalize_existing_group_uuid(&transaction, uuid)?;
     let now = now_millis();
-    let updated_by = device_id(connection).map_err(database_error)?;
-    let transaction = connection.transaction().map_err(database_error)?;
+    let updated_by = device_id(&transaction).map_err(database_error)?;
     let deleted_group = transaction
         .query_row(
             "
@@ -277,7 +282,7 @@ pub fn delete_group_in_connection(
             "
             UPDATE todos
             SET group_uuid = NULL, updated_at = ?1, updated_by = ?2
-            WHERE group_uuid = ?3 AND deleted_at IS NULL AND archived_at IS NULL
+            WHERE group_uuid = ?3
             ",
             params![now, updated_by, uuid],
         )
@@ -287,13 +292,13 @@ pub fn delete_group_in_connection(
             "
             UPDATE memos
             SET group_uuid = NULL, updated_at = ?1, updated_by = ?2
-            WHERE group_uuid = ?3 AND deleted_at IS NULL
+            WHERE group_uuid = ?3
             ",
             params![now, updated_by, uuid],
         )
         .map_err(database_error)?;
-    transaction.commit().map_err(database_error)?;
 
+    transaction.commit().map_err(database_error)?;
     Ok(deleted_group)
 }
 
@@ -334,10 +339,12 @@ pub fn set_todo_completed_in_connection(
     id: i64,
     completed: bool,
 ) -> Result<TodoCompletion, String> {
-    let before = find_todo(connection, id)?.ok_or_else(|| "任务不存在".to_string())?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    let before = find_todo(&transaction, id)?.ok_or_else(|| "任务不存在".to_string())?;
     let now = now_millis();
-    let updated_by = device_id(connection).map_err(database_error)?;
-    let transaction = connection.transaction().map_err(database_error)?;
+    let updated_by = device_id(&transaction).map_err(database_error)?;
     let changed = transaction
         .execute(
             "
@@ -363,14 +370,14 @@ pub fn set_todo_completed_in_connection(
     } else {
         None
     };
-    transaction.commit().map_err(database_error)?;
 
     let updated_todo =
-        find_todo(connection, id)?.ok_or_else(|| "更新后未能读取任务".to_string())?;
+        find_todo(&transaction, id)?.ok_or_else(|| "更新后未能读取任务".to_string())?;
     let created_todo = created_id
-        .map(|id| find_todo(connection, id))
+        .map(|id| find_todo(&transaction, id))
         .transpose()?
         .flatten();
+    transaction.commit().map_err(database_error)?;
     Ok(TodoCompletion {
         updated_todo,
         created_todo,
@@ -388,7 +395,7 @@ pub(crate) fn update_details(
 ) -> Result<(), String> {
     // Lock before checking the version, including when a CLI writer is active.
     let tx = connection
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
     let old = find_todo(&tx, id)?
         .filter(|t| {
@@ -610,17 +617,28 @@ pub fn set_todo_schedule_in_connection(
     if repeat_rule.is_some() && due_date.is_none() && due_at.is_none() {
         return Err("重复任务需要先设置到期时间".to_string());
     }
-    let current = find_todo(connection, id)?
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    let current = find_todo(&transaction, id)?
         .filter(|todo| todo.deleted_at.is_none() && todo.archived_at.is_none())
         .ok_or_else(|| "任务不存在".to_string())?;
     let scope = normalize_repeat_edit_scope(repeat_scope)?;
-    let ids = repeat_edit_ids(connection, &current, scope)?;
+    let ids = repeat_edit_ids(&transaction, &current, scope)?;
     let repeat_due_date = match (&repeat_rule, &due_date, due_at) {
         (Some(_), Some(date), _) => Some(date.clone()),
         (Some(_), None, Some(timestamp)) => Some(local_date_from_timestamp(timestamp)?),
         _ => None,
     };
-    let repeat_next_due_date = match (&repeat_due_date, &repeat_rule) {
+    let repeat_next_due_date = match (&repeat_due_date, repeat_rule.as_deref()) {
+        (Some(date), Some("monthly"))
+            if current.repeat_rule.as_deref() == Some("monthly")
+                && current.repeat_next_due_date.is_some()
+                && todo_date(&current)?.as_deref() == Some(date) =>
+        {
+            // A time or reminder edit must not reset a short month's anchor.
+            current.repeat_next_due_date.clone()
+        }
         (Some(date), Some(rule)) => Some(next_repeat_due_date(date, rule)?),
         _ => None,
     };
@@ -631,9 +649,8 @@ pub fn set_todo_schedule_in_connection(
             .unwrap_or(current.uuid.clone())
     });
     let now = now_millis();
-    let updated_by = device_id(connection).map_err(database_error)?;
+    let updated_by = device_id(&transaction).map_err(database_error)?;
 
-    let transaction = connection.transaction().map_err(database_error)?;
     let mut changed = 0;
     for todo_id in &ids {
         changed += transaction
@@ -661,15 +678,14 @@ pub fn set_todo_schedule_in_connection(
             )
             .map_err(database_error)?;
     }
-    transaction.commit().map_err(database_error)?;
 
     if changed == 0 {
         return Err("任务不存在".to_string());
     }
 
-    Ok(TodoEdit {
-        updated_todos: find_todos_by_ids(connection, &ids)?,
-    })
+    let updated_todos = find_todos_by_ids(&transaction, &ids)?;
+    transaction.commit().map_err(database_error)?;
+    Ok(TodoEdit { updated_todos })
 }
 
 pub fn set_todo_group_in_connection(
@@ -678,16 +694,18 @@ pub fn set_todo_group_in_connection(
     group_uuid: Option<String>,
     repeat_scope: Option<&str>,
 ) -> Result<TodoEdit, String> {
-    let group_uuid = normalize_group_uuid(connection, group_uuid)?;
-    let target = find_todo(connection, id)?
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    let group_uuid = normalize_group_uuid(&transaction, group_uuid)?;
+    let target = find_todo(&transaction, id)?
         .filter(|todo| todo.deleted_at.is_none() && todo.archived_at.is_none())
         .ok_or_else(|| "任务不存在".to_string())?;
     let scope = normalize_repeat_edit_scope(repeat_scope)?;
-    let ids = repeat_edit_ids(connection, &target, scope)?;
+    let ids = repeat_edit_ids(&transaction, &target, scope)?;
     let now = now_millis();
-    let updated_by = device_id(connection).map_err(database_error)?;
+    let updated_by = device_id(&transaction).map_err(database_error)?;
 
-    let transaction = connection.transaction().map_err(database_error)?;
     let mut changed = 0;
     for todo_id in &ids {
         changed += transaction
@@ -702,15 +720,14 @@ pub fn set_todo_group_in_connection(
             )
             .map_err(database_error)?;
     }
-    transaction.commit().map_err(database_error)?;
 
     if changed == 0 {
         return Err("任务不存在".to_string());
     }
 
-    Ok(TodoEdit {
-        updated_todos: find_todos_by_ids(connection, &ids)?,
-    })
+    let updated_todos = find_todos_by_ids(&transaction, &ids)?;
+    transaction.commit().map_err(database_error)?;
+    Ok(TodoEdit { updated_todos })
 }
 
 pub fn reorder_todos_in_connection(
@@ -746,11 +763,14 @@ pub fn reorder_todos_in_connection(
 }
 
 pub fn soft_delete_todo_in_connection(
-    connection: &Connection,
+    connection: &mut Connection,
     id: i64,
     repeat_scope: Option<&str>,
 ) -> Result<TodoDeletion, String> {
-    let target = find_todo(connection, id)?
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    let target = find_todo(&transaction, id)?
         .filter(|todo| todo.deleted_at.is_none() && todo.archived_at.is_none())
         .ok_or_else(|| "任务不存在".to_string())?;
     let scope = match repeat_scope.unwrap_or("single") {
@@ -759,14 +779,14 @@ pub fn soft_delete_todo_in_connection(
         _ => return Err("删除范围无效".to_string()),
     };
     let now = now_millis();
-    let updated_by = device_id(connection).map_err(database_error)?;
+    let updated_by = device_id(&transaction).map_err(database_error)?;
 
     let ids = if scope == "series" {
         let series_uuid = target
             .repeat_series_uuid
             .as_deref()
             .unwrap_or(target.uuid.as_str());
-        let mut statement = connection
+        let mut statement = transaction
             .prepare(
                 "
                 SELECT id
@@ -794,7 +814,7 @@ pub fn soft_delete_todo_in_connection(
 
     let mut changed = 0;
     for todo_id in &ids {
-        changed += connection
+        changed += transaction
             .execute(
                 "
                 UPDATE todos
@@ -807,16 +827,12 @@ pub fn soft_delete_todo_in_connection(
             .map_err(database_error)?;
     }
 
-    if changed == 0 {
+    if changed != ids.len() {
         return Err("任务不存在".to_string());
     }
 
-    let deleted_todos = ids
-        .into_iter()
-        .map(|todo_id| {
-            find_todo(connection, todo_id)?.ok_or_else(|| "删除后未能读取任务".to_string())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let deleted_todos = find_todos_by_ids(&transaction, &ids)?;
+    transaction.commit().map_err(database_error)?;
     Ok(TodoDeletion { deleted_todos })
 }
 
@@ -825,7 +841,8 @@ pub fn restore_todo_in_connection(connection: &Connection, id: i64) -> Result<To
         .execute(
             "
             UPDATE todos
-            SET deleted_at = NULL, updated_at = ?1, updated_by = ?2
+            SET deleted_at = NULL, updated_at = ?1, updated_by = ?2,
+                group_uuid = (SELECT uuid FROM groups WHERE uuid = todos.group_uuid AND deleted_at IS NULL)
             WHERE id = ?3 AND deleted_at IS NOT NULL
             ",
             params![
@@ -924,10 +941,8 @@ fn repeat_edit_ids(
         return Ok(vec![target.id]);
     }
 
-    let boundary_due_date = match (target.due_date.as_deref(), target.due_at) {
-        (Some(date), _) => date.to_string(),
-        (None, Some(timestamp)) => local_date_from_timestamp(timestamp)?,
-        (None, None) => return Ok(vec![target.id]),
+    let Some(boundary_due_date) = todo_date(target)? else {
+        return Ok(vec![target.id]);
     };
     let Some(series_uuid) = target.repeat_series_uuid.as_deref().or_else(|| {
         if target.repeat_rule.is_some() {
@@ -1150,9 +1165,7 @@ fn normalize_due_date(due_date: Option<String>) -> Result<Option<String>, String
     if trimmed.is_empty() {
         return Ok(None);
     }
-    if !is_valid_date_only(trimmed) {
-        return Err("日期格式应为 YYYY-MM-DD".to_string());
-    }
+    parse_date(trimmed)?;
     Ok(Some(trimmed.to_string()))
 }
 
@@ -1178,6 +1191,47 @@ fn normalize_repeat_edit_scope(repeat_scope: Option<&str>) -> Result<RepeatEditS
     }
 }
 
+fn todo_date(todo: &Todo) -> Result<Option<String>, String> {
+    match todo.due_at {
+        Some(ms) => local_date_from_timestamp(ms).map(Some),
+        None => Ok(todo.due_date.clone()),
+    }
+}
+
+// Older clients scheduled the next month from the clamped day. Recover only
+// when the exact completion that created this unedited instance is available.
+fn legacy_monthly_anchor(
+    connection: &Connection,
+    source: &Todo,
+    current: chrono::NaiveDate,
+) -> Result<Option<u32>, String> {
+    let Some(series) = source.repeat_series_uuid.as_deref() else {
+        return Ok(None);
+    };
+    let parent_id: Option<i64> = connection
+        .query_row(
+            "SELECT MIN(id) FROM todos
+         WHERE repeat_series_uuid = ?1 AND repeat_rule = 'monthly' AND completed = 1
+           AND completed_at = ?2 AND repeat_next_due_date = ?3 AND id != ?4
+         HAVING COUNT(*) = 1",
+            params![series, source.created_at, current.to_string(), source.id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(database_error)?;
+    let Some(id) = parent_id else { return Ok(None) };
+    let Some(parent) = find_todo(connection, id)? else {
+        return Ok(None);
+    };
+    let date = todo_date(&parent)
+        .ok()
+        .flatten()
+        .and_then(|s| parse_date(&s).ok());
+    Ok(date
+        .filter(|d| d.checked_add_months(chrono::Months::new(1)) == Some(current))
+        .map(|d| d.day()))
+}
+
 fn create_next_repeat_instance(
     connection: &Connection,
     source: &Todo,
@@ -1187,14 +1241,34 @@ fn create_next_repeat_instance(
     let Some(rule) = source.repeat_rule.as_deref() else {
         return Ok(None);
     };
-    let Some(next_due_date) = source.repeat_next_due_date.as_deref() else {
+    let Some(mut next_due_date) = source.repeat_next_due_date.clone() else {
         return Ok(None);
     };
-    let next_repeat_next_due_date = next_repeat_due_date(next_due_date, rule)?;
+    let next_repeat_next_due_date = if rule == "monthly" {
+        // Two successive Gregorian months always include a 31-day month. The
+        // current and already scheduled dates together retain the intended day.
+        let current = parse_date(&todo_date(source)?.ok_or("重复任务缺少到期日期")?)?;
+        let next = parse_date(&next_due_date)?;
+        let mut anchor = current.day().max(next.day());
+        if source.created_at == source.updated_at
+            && current.day() < 31
+            && current.succ_opt().is_some_and(|d| d.day() == 1)
+            && current.checked_add_months(chrono::Months::new(1)) == Some(next)
+        {
+            if let Some(day) = legacy_monthly_anchor(connection, source, current)? {
+                anchor = day;
+                next_due_date = next.with_day(day).unwrap_or(next).to_string();
+            }
+        }
+        let following = parse_date(&next_repeat_due_date(&next_due_date, rule)?)?;
+        following.with_day(anchor).unwrap_or(following).to_string()
+    } else {
+        next_repeat_due_date(&next_due_date, rule)?
+    };
     let (due_date, due_at) = if source.due_at.is_some() {
         (
             None,
-            Some(timestamp_for_local_date(next_due_date, source.due_at)?),
+            Some(timestamp_for_local_date(&next_due_date, source.due_at)?),
         )
     } else {
         (Some(next_due_date), None)
@@ -1247,126 +1321,6 @@ fn create_next_repeat_instance(
         .map_err(database_error)?;
 
     Ok(Some(connection.last_insert_rowid()))
-}
-
-fn next_repeat_due_date(date: &str, rule: &str) -> Result<String, String> {
-    let (year, month, day) = parse_date_only(date)?;
-    let next = match rule {
-        "daily" => add_days(year, month, day, 1),
-        "weekly" => add_days(year, month, day, 7),
-        "monthly" => add_month(year, month, day),
-        "weekdays" => {
-            let mut candidate = add_days(year, month, day, 1);
-            while weekday(candidate.0, candidate.1, candidate.2) >= 6 {
-                candidate = add_days(candidate.0, candidate.1, candidate.2, 1);
-            }
-            candidate
-        }
-        _ => return Err("重复规则无效".to_string()),
-    };
-    Ok(format!("{:04}-{:02}-{:02}", next.0, next.1, next.2))
-}
-
-fn parse_date_only(value: &str) -> Result<(u32, u32, u32), String> {
-    if !is_valid_date_only(value) {
-        return Err("日期格式应为 YYYY-MM-DD".to_string());
-    }
-    let year = value[0..4]
-        .parse::<u32>()
-        .map_err(|_| "日期格式应为 YYYY-MM-DD".to_string())?;
-    let month = value[5..7]
-        .parse::<u32>()
-        .map_err(|_| "日期格式应为 YYYY-MM-DD".to_string())?;
-    let day = value[8..10]
-        .parse::<u32>()
-        .map_err(|_| "日期格式应为 YYYY-MM-DD".to_string())?;
-    Ok((year, month, day))
-}
-
-fn add_days(mut year: u32, mut month: u32, mut day: u32, days: u32) -> (u32, u32, u32) {
-    for _ in 0..days {
-        day += 1;
-        let max_day = days_in_month(year, month);
-        if day > max_day {
-            day = 1;
-            month += 1;
-            if month > 12 {
-                month = 1;
-                year += 1;
-            }
-        }
-    }
-    (year, month, day)
-}
-
-fn add_month(mut year: u32, mut month: u32, day: u32) -> (u32, u32, u32) {
-    month += 1;
-    if month > 12 {
-        month = 1;
-        year += 1;
-    }
-    (year, month, day.min(days_in_month(year, month)))
-}
-
-fn weekday(year: u32, month: u32, day: u32) -> u32 {
-    let (mut year, mut month) = (year as i32, month as i32);
-    if month < 3 {
-        month += 12;
-        year -= 1;
-    }
-    let century = year / 100;
-    let year_of_century = year % 100;
-    let h = (day as i32
-        + ((13 * (month + 1)) / 5)
-        + year_of_century
-        + (year_of_century / 4)
-        + (century / 4)
-        + (5 * century))
-        % 7;
-    match h {
-        0 => 6,
-        1 => 7,
-        value => (value - 1) as u32,
-    }
-}
-
-fn days_in_month(year: u32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
-fn is_valid_date_only(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return false;
-    }
-    if !bytes
-        .iter()
-        .enumerate()
-        .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
-    {
-        return false;
-    }
-
-    let Ok(year) = value[0..4].parse::<u32>() else {
-        return false;
-    };
-    let Ok(month) = value[5..7].parse::<u32>() else {
-        return false;
-    };
-    let Ok(day) = value[8..10].parse::<u32>() else {
-        return false;
-    };
-    (1..=days_in_month(year, month)).contains(&day)
-}
-
-fn is_leap_year(year: u32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
 fn database_error(error: rusqlite::Error) -> String {
@@ -1423,7 +1377,7 @@ mod tests {
         assert!(!reopened.completed);
         assert_eq!(reopened.completed_at, None);
 
-        let deleted = soft_delete_todo_in_connection(&connection, created.id, None)
+        let deleted = soft_delete_todo_in_connection(&mut connection, created.id, None)
             .unwrap()
             .deleted_todos
             .remove(0);
@@ -1635,6 +1589,141 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_completion_observes_the_other_writers_repeat() {
+        use std::sync::{mpsc, OnceLock};
+        use std::time::Duration;
+
+        let path = std::env::temp_dir().join(format!("eggdone-{}.sqlite3", Uuid::new_v4()));
+        let mut writer = crate::db::open(&path).unwrap();
+        let mut second = crate::db::open(&path).unwrap();
+        let todo = crate::quick::add(&mut writer, "daily Review", None).unwrap();
+        let id = todo["id"].as_i64().unwrap();
+        let tx = writer.transaction().unwrap();
+        tx.execute("UPDATE todos SET completed=1 WHERE id=?1", [id])
+            .unwrap();
+        let source = find_todo(&tx, id).unwrap().unwrap();
+        create_next_repeat_instance(&tx, &source, now_millis(), &device_id(&tx).unwrap()).unwrap();
+
+        // Release the first writer only when the other connection tries to write.
+        static WAITING: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+        let (send, receive) = mpsc::channel();
+        WAITING.set(send).unwrap();
+        second
+            .busy_handler(Some(|attempt| {
+                if attempt == 0 {
+                    let _ = WAITING.get().unwrap().send(());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+                attempt < 1000
+            }))
+            .unwrap();
+        let worker =
+            std::thread::spawn(move || set_todo_completed_in_connection(&mut second, id, true));
+        receive.recv_timeout(Duration::from_secs(5)).unwrap();
+        tx.commit().unwrap();
+        let result = worker.join().unwrap().unwrap();
+        let todos = list_todos_from_connection(&writer).unwrap();
+        drop(writer);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(todos.iter().filter(|todo| !todo.completed).count(), 1);
+        assert!(result.created_todo.is_none());
+    }
+
+    #[test]
+    fn monthly_series_recovers_the_original_day_after_short_months() {
+        let mut db = connection();
+        for (start, dates) in [
+            (
+                "2026-01-31",
+                ["2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31"],
+            ),
+            (
+                "2028-01-30",
+                ["2028-02-29", "2028-03-30", "2028-04-30", "2028-05-30"],
+            ),
+        ] {
+            let first = create_todo_in_connection(&db, "monthly", None).unwrap();
+            let mut item = only_updated(
+                set_todo_schedule_in_connection(
+                    &mut db,
+                    first.id,
+                    Some(start.into()),
+                    None,
+                    None,
+                    Some("monthly".into()),
+                    None,
+                )
+                .unwrap(),
+            );
+            for date in dates {
+                item = set_todo_completed_in_connection(&mut db, item.id, true)
+                    .unwrap()
+                    .created_todo
+                    .unwrap();
+                assert_eq!(item.due_date.as_deref(), Some(date));
+                archive_completed_todos_in_connection(&db).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_short_month_uses_its_completed_parent_only_if_unedited() {
+        let mut db = connection();
+        for edited in [false, true] {
+            let jan = crate::quick::add(&mut db, "2026-01-31 monthly Review", None).unwrap();
+            let feb = set_todo_completed_in_connection(&mut db, jan["id"].as_i64().unwrap(), true)
+                .unwrap()
+                .created_todo
+                .unwrap();
+            // Old clients used the clamped February date to schedule March.
+            db.execute(
+                "UPDATE todos SET repeat_next_due_date = '2026-03-28',
+                updated_at = created_at + ?1 WHERE id = ?2",
+                params![edited, feb.id],
+            )
+            .unwrap();
+            archive_completed_todos_in_connection(&db).unwrap();
+            let march = set_todo_completed_in_connection(&mut db, feb.id, true)
+                .unwrap()
+                .created_todo
+                .unwrap();
+            let expected = if edited { "2026-03-28" } else { "2026-03-31" };
+            assert_eq!(todo_date(&march).unwrap().as_deref(), Some(expected));
+            assert_eq!(
+                march.repeat_next_due_date.as_deref(),
+                Some(if edited { "2026-04-28" } else { "2026-04-30" })
+            );
+        }
+    }
+
+    #[test]
+    fn timed_monthly_reminder_edit_keeps_the_anchor() {
+        let mut db = connection();
+        let start = crate::quick::add(&mut db, "2028-01-31 09:15 monthly Review", None).unwrap();
+        let feb = set_todo_completed_in_connection(&mut db, start["id"].as_i64().unwrap(), true)
+            .unwrap()
+            .created_todo
+            .unwrap();
+        assert_eq!(feb.repeat_next_due_date.as_deref(), Some("2028-03-31"));
+        set_todo_schedule_in_connection(
+            &mut db,
+            feb.id,
+            None,
+            feb.due_at,
+            feb.due_at,
+            feb.repeat_rule,
+            None,
+        )
+        .unwrap();
+        let march = set_todo_completed_in_connection(&mut db, feb.id, true)
+            .unwrap()
+            .created_todo
+            .unwrap();
+        assert_eq!(todo_date(&march).unwrap().as_deref(), Some("2028-03-31"));
+        assert_eq!(march.repeat_next_due_date.as_deref(), Some("2028-04-30"));
+    }
+
+    #[test]
     fn completing_timed_repeating_todo_preserves_due_time() {
         let mut connection = connection();
         let created = create_todo_in_connection(&connection, "timed repeat", None).unwrap();
@@ -1692,7 +1781,22 @@ mod tests {
             .created_todo
             .expect("next repeat instance");
 
-        let deleted = soft_delete_todo_in_connection(&connection, next.id, Some("series"))
+        connection
+            .execute_batch(
+                "CREATE TEMP TRIGGER reject_last_delete BEFORE UPDATE OF deleted_at ON todos
+             WHEN OLD.completed = 0 BEGIN SELECT RAISE(ABORT, 'forced failure'); END;",
+            )
+            .unwrap();
+        assert!(
+            soft_delete_todo_in_connection(&mut connection, next.id, Some("series"))
+                .unwrap_err()
+                .contains("forced failure")
+        );
+        assert_eq!(list_todos_from_connection(&connection).unwrap().len(), 2);
+        connection
+            .execute_batch("DROP TRIGGER reject_last_delete")
+            .unwrap();
+        let deleted = soft_delete_todo_in_connection(&mut connection, next.id, Some("series"))
             .unwrap()
             .deleted_todos;
 
@@ -1821,7 +1925,23 @@ mod tests {
         assert_eq!(reordered[0].uuid, second.uuid);
         assert_eq!(reordered[1].uuid, first.uuid);
 
+        let removed =
+            create_todo_in_connection(&connection, "removed", Some(first.uuid.clone())).unwrap();
+        soft_delete_todo_in_connection(&mut connection, removed.id, None).unwrap();
+        let archived =
+            create_todo_in_connection(&connection, "archived", Some(first.uuid.clone())).unwrap();
+        set_todo_completed_in_connection(&mut connection, archived.id, true).unwrap();
+        archive_completed_todos_in_connection(&connection).unwrap();
         let deleted = delete_group_in_connection(&mut connection, &first.uuid).unwrap();
+        assert!(find_todo(&connection, archived.id)
+            .unwrap()
+            .unwrap()
+            .group_uuid
+            .is_none());
+        assert!(restore_todo_in_connection(&connection, removed.id)
+            .unwrap()
+            .group_uuid
+            .is_none());
         assert!(deleted.deleted_at.is_some());
         assert_eq!(list_groups_from_connection(&connection).unwrap().len(), 1);
         assert_eq!(

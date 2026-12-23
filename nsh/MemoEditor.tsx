@@ -1,5 +1,5 @@
 import { color } from "./theme";
-import { cleanup, Image, signal, Text, View } from "nsh";
+import { cleanup, Image, signal, Text, untracked, View } from "nsh";
 import { Input, RichEditor, command, createRichEditor, link, markdown, starterKit, type RichNodeJSON } from "nsh/base";
 import type { Memo, TodoGroup } from "./types";
 import pin from "./pin.svg";
@@ -23,12 +23,14 @@ export interface MemoEditorProps {
   save: (id: number, title: string, content: string) => boolean;
   move: (memo: Memo, groupUuid: string | null) => boolean;
   pin: (memo: Memo) => boolean;
-  remove: (memo: Memo) => void;
+  remove: (memo: Memo) => boolean;
   collapse: () => void;
+  registerFlushBeforeClose?: (id: number, flush: () => boolean) => () => void;
 }
 
 export function MemoEditor(props: MemoEditorProps) {
-  const initial = props.memo();
+  // Snapshot once without subscribing the editor's construction to row refreshes.
+  const initial = untracked(props.memo);
   const id = initial.id;
   const parsed = parseMemoDocument(initial.content);
   const plugins = [starterKit(), markdown(), link()];
@@ -100,7 +102,9 @@ export function MemoEditor(props: MemoEditorProps) {
     timer = setTimeout(() => { timer = undefined; flush(); }, 600);
   }
 
+  const unregisterFlush = props.registerFlushBeforeClose?.(id, () => flush());
   cleanup(() => {
+    unregisterFlush?.();
     clearTimeout(timer);
     if (!removed) flush(true);
     session.dispose();
@@ -166,10 +170,8 @@ export function MemoEditor(props: MemoEditorProps) {
   }
 
   function onRemove() {
-    clearTimeout(timer);
-    flush();
-    removed = true;
-    props.remove(currentMemo());
+    if (!flush()) return;
+    removed = props.remove(currentMemo());
   }
 
   function onMove(uuid: string | null) {

@@ -6,7 +6,7 @@ use std::{sync::OnceLock, time::Duration};
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
-enum Request {
+pub(super) enum Request {
     Settings,
     Save { config: s3::SaveSyncSettings },
     Delete,
@@ -35,22 +35,28 @@ pub async fn run(request: String) -> Result<String, String> {
     worker
         .spawn(async move {
             static SYNC: OnceLock<s3::SyncRuntime> = OnceLock::new();
-            let _guard = SYNC.get_or_init(Default::default).acquire()?;
             let mut connection = db::open(&database_path()?).map_err(|error| error.to_string())?;
-            let result =
-                tokio::time::timeout(Duration::from_secs(60), execute(&mut connection, request))
-                    .await
-                    .map_err(|_| "同步请求超时，请检查网络后重试")??;
+            let result = tokio::time::timeout(
+                Duration::from_secs(60),
+                execute(&mut connection, request, SYNC.get_or_init(Default::default)),
+            )
+            .await
+            .map_err(|_| "同步请求超时，请检查网络后重试")??;
             Ok(result.to_string())
         })
         .await
         .map_err(|_| "同步任务意外中断".to_string())?
 }
 
-async fn execute(connection: &mut Connection, request: Request) -> Result<Value, String> {
+pub(super) async fn execute(
+    connection: &mut Connection,
+    request: Request,
+    runtime: &s3::SyncRuntime,
+) -> Result<Value, String> {
     match request {
         Request::Settings => Ok(json!(s3::get_settings(connection)?)),
         Request::Save { config } => {
+            let _guard = runtime.acquire()?;
             if config.enabled
                 && config.access_key.is_none()
                 && !s3::get_settings(connection)?.credentials_configured
@@ -60,10 +66,12 @@ async fn execute(connection: &mut Connection, request: Request) -> Result<Value,
             Ok(json!(s3::save_settings(connection, config)?))
         }
         Request::Delete => {
+            let _guard = runtime.acquire()?;
             s3::delete_credentials(connection)?;
             Ok(json!(s3::get_settings(connection)?))
         }
         Request::Test => {
+            let _guard = runtime.acquire()?;
             let prepared = s3::prepare_connection_test(connection)?;
             Ok(json!(s3::test_connection(prepared).await?))
         }
@@ -72,6 +80,7 @@ async fn execute(connection: &mut Connection, request: Request) -> Result<Value,
             Ok(json!({"etag":s3::task_etag(&prepared).await?}))
         }
         Request::Sync => {
+            let _guard = runtime.acquire()?;
             let prepared = s3::prepare_manual_sync(connection)?;
             sync_tasks(connection, &prepared).await
         }

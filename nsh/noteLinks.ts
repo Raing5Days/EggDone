@@ -3,14 +3,18 @@ type Part = { text: string; href?: string };
 function webAddress(raw: string) {
   if (!/^https?:\/\/[^/?#\\]/i.test(raw) || /[\s\x00-\x1f\x7f\\<>"`\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(raw)) return;
   if (/^https?:\/\/[^/?#]*@/i.test(raw)) return;
-  const url = URL.parse(raw);
-  if (!url?.hostname || url.username || url.password) return;
-  return url;
+  try {
+    const url = new URL(raw);
+    if (!url.hostname || url.username || url.password) return;
+    return url;
+  } catch {
+    return;
+  }
 }
 
 // Consume the entire destination, including invalid text. Never rescan a broken
 // Markdown link as a shorter clickable URL. A newline starts a fresh paragraph.
-function markdownEnd(source: string, start: number) {
+export function markdownEnd(source: string, start: number) {
   let depth = 1;
   for (let i = start; i < source.length; i++) {
     if (source[i] === "\n" || source[i] === "\r") return i;

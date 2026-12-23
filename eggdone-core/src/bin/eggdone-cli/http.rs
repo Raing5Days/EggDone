@@ -85,6 +85,10 @@ struct Envelope {
     call: ToolCall,
 }
 
+fn error_value(status: StatusCode, code: &str, message: &str) -> (StatusCode, Value) {
+    (status, json!({"error":{"code":code,"message":message}}))
+}
+
 fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
     (
         status,
@@ -158,7 +162,12 @@ fn authenticate(headers: &HeaderMap, expected: &[u8; 32]) -> bool {
     constant_time_eq(&hash_token(token), expected)
 }
 
-fn take_rate_slot(rate: &mut RateState, now: tokio::time::Instant, write: bool) -> bool {
+fn take_rate_slots(
+    rate: &mut RateState,
+    now: tokio::time::Instant,
+    requests: u32,
+    writes: u32,
+) -> bool {
     if rate
         .window_started
         .is_none_or(|started| now.duration_since(started) >= RATE_WINDOW)
@@ -167,22 +176,20 @@ fn take_rate_slot(rate: &mut RateState, now: tokio::time::Instant, write: bool) 
         rate.requests = 0;
         rate.idempotent_writes = 0;
     }
-    if rate.requests >= MAX_REQUESTS_PER_MINUTE
-        || (write && rate.idempotent_writes >= MAX_IDEMPOTENT_WRITES_PER_MINUTE)
+    if rate.requests.saturating_add(requests) > MAX_REQUESTS_PER_MINUTE
+        || rate.idempotent_writes.saturating_add(writes) > MAX_IDEMPOTENT_WRITES_PER_MINUTE
     {
         return false;
     }
-    rate.requests += 1;
-    if write {
-        rate.idempotent_writes += 1;
-    }
+    rate.requests += requests;
+    rate.idempotent_writes += writes;
     true
 }
 
 async fn request_guard(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     if !peer.ip().is_loopback() {
@@ -232,10 +239,31 @@ async fn request_guard(
         }
     };
     let now = tokio::time::Instant::now();
-    let write = request.method() == Method::POST;
+    let mut requests = 1;
+    let mut writes = u32::from(request.method() == Method::POST);
+    if request.method() == Method::POST && request.uri().path() == "/v1/batch" {
+        let (parts, body) = request.into_parts();
+        let bytes = match axum::body::to_bytes(body, MAX_BODY_BYTES).await {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                return error_response(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "BODY_TOO_LARGE",
+                    "请求体最大为 64 KiB",
+                )
+            }
+        };
+        if let Ok(batch) = serde_json::from_slice::<Batch>(&bytes) {
+            if batch.requests.len() <= 16 {
+                requests = batch.requests.len() as u32;
+                writes = batch.requests.len() as u32;
+            }
+        }
+        request = Request::from_parts(parts, axum::body::Body::from(bytes));
+    }
     {
         let mut rate = state.rate.lock().await;
-        if !take_rate_slot(&mut rate, now, write) {
+        if !take_rate_slots(&mut rate, now, requests, writes) {
             return error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "RATE_LIMITED",
@@ -296,13 +324,17 @@ async fn tools() -> Response {
     }
 }
 
-async fn execute_call(data_dir: PathBuf, request_id: Option<String>, call: ToolCall) -> Response {
+async fn execute_call_value(
+    data_dir: PathBuf,
+    request_id: Option<String>,
+    call: ToolCall,
+) -> (StatusCode, serde_json::Value) {
     if call.name.is_empty() {
-        return error_response(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT", "name 不能为空");
+        return error_value(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT", "name 不能为空");
     }
     let spec = match catalog::find(&call.name) {
         Ok(spec) => spec,
-        Err(message) => return error_response(StatusCode::NOT_FOUND, "NOT_FOUND", &message),
+        Err(message) => return error_value(StatusCode::NOT_FOUND, "NOT_FOUND", &message),
     };
     let mut args = if call.arguments.is_null() {
         json!({})
@@ -310,14 +342,14 @@ async fn execute_call(data_dir: PathBuf, request_id: Option<String>, call: ToolC
         call.arguments
     };
     if !args.is_object() {
-        return error_response(
+        return error_value(
             StatusCode::BAD_REQUEST,
             "INVALID_ARGUMENT",
             "arguments 必须是 JSON 对象",
         );
     }
     if request_id.is_none() && args.get("request_id").is_some() {
-        return error_response(
+        return error_value(
             StatusCode::BAD_REQUEST,
             "INVALID_ARGUMENT",
             "request_id 只能在外层指定",
@@ -325,21 +357,21 @@ async fn execute_call(data_dir: PathBuf, request_id: Option<String>, call: ToolC
     }
     if let Some(id) = request_id {
         if !spec.write {
-            return error_response(
+            return error_value(
                 StatusCode::BAD_REQUEST,
                 "INVALID_ARGUMENT",
                 "request_id 仅适用于写操作",
             );
         }
         if id.trim().is_empty() || id.chars().count() > 128 {
-            return error_response(
+            return error_value(
                 StatusCode::BAD_REQUEST,
                 "INVALID_ARGUMENT",
                 "request_id 长度必须为 1 到 128 个字符",
             );
         }
         if args.get("request_id").is_some() {
-            return error_response(
+            return error_value(
                 StatusCode::BAD_REQUEST,
                 "INVALID_ARGUMENT",
                 "request_id 只能在外层指定",
@@ -361,15 +393,11 @@ async fn execute_call(data_dir: PathBuf, request_id: Option<String>, call: ToolC
         } else {
             "INVALID_ARGUMENT"
         };
-        return error_response(status, code, &message);
+        return error_value(status, code, &message);
     }
     let name = call.name;
     match tokio::task::spawn_blocking(move || run_at(&data_dir, &name, args)).await {
-        Ok(Ok(value)) => (
-            StatusCode::OK,
-            Json(json!({"api_version":"v1","data":value})),
-        )
-            .into_response(),
+        Ok(Ok(value)) => (StatusCode::OK, json!({"api_version":"v1","data":value})),
         Ok(Err(message)) => {
             let conflict =
                 message.starts_with("CONFLICT") || message.starts_with("REQUEST_ID_CONFLICT");
@@ -395,14 +423,19 @@ async fn execute_call(data_dir: PathBuf, request_id: Option<String>, call: ToolC
             } else {
                 "OPERATION_FAILED"
             };
-            error_response(status, code, &message)
+            error_value(status, code, &message)
         }
-        Err(_) => error_response(
+        Err(_) => error_value(
             StatusCode::INTERNAL_SERVER_ERROR,
             "INTERNAL_ERROR",
             "操作未完成",
         ),
     }
+}
+
+async fn execute_call(data_dir: PathBuf, request_id: Option<String>, call: ToolCall) -> Response {
+    let (status, value) = execute_call_value(data_dir, request_id, call).await;
+    (status, Json(value)).into_response()
 }
 
 async fn invoke(
@@ -444,13 +477,8 @@ async fn batch(
             results.push(json!({"status":400,"response":{"error":{"code":"UNSUPPORTED_VERSION","message":"当前 API 版本为 v1"}}}));
             continue;
         }
-        let response = execute_call(state.data_dir.clone(), request.request_id, request.call).await;
-        let status = response.status();
-        let body = axum::body::to_bytes(response.into_body(), MAX_BODY_BYTES).await;
-        let value = match body {
-            Ok(body) => serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(Value::Null),
-            Err(_) => Value::Null,
-        };
+        let (status, value) =
+            execute_call_value(state.data_dir.clone(), request.request_id, request.call).await;
         results.push(json!({"status":status.as_u16(),"response":value}));
     }
     Json(json!({"api_version":"v1","results":results})).into_response()
@@ -458,7 +486,7 @@ async fn batch(
 
 async fn status_codes() -> Json<serde_json::Value> {
     Json(
-        json!({"api_version":"v1","errors":{"UNAUTHORIZED":401,"LOOPBACK_ONLY":403,"NOT_FOUND":404,"CONFLICT":409,"REQUEST_ID_CONFLICT":409,"INVALID_ARGUMENT":400,"INVALID_JSON":400,"UNSUPPORTED_VERSION":400,"OPERATION_FAILED":422,"DATABASE_UNAVAILABLE":503,"BODY_TOO_LARGE":413,"RATE_LIMITED":429,"BUSY":503,"INTERNAL_ERROR":500}}),
+        json!({"api_version":"v1","errors":{"UNAUTHORIZED":401,"LOOPBACK_ONLY":403,"NOT_FOUND":404,"CONFLICT":409,"REQUEST_ID_CONFLICT":409,"INVALID_ARGUMENT":400,"INVALID_JSON":400,"UNSUPPORTED_VERSION":400,"OPERATION_FAILED":422,"DATABASE_UNAVAILABLE":503,"BODY_TOO_LARGE":413,"UNSUPPORTED_MEDIA_TYPE":415,"RATE_LIMITED":429,"BUSY":503,"INTERNAL_ERROR":500}}),
     )
 }
 
@@ -707,14 +735,14 @@ mod tests {
         let start = tokio::time::Instant::now();
         let mut rate = RateState::default();
         for _ in 0..MAX_IDEMPOTENT_WRITES_PER_MINUTE {
-            assert!(take_rate_slot(&mut rate, start, true));
+            assert!(take_rate_slots(&mut rate, start, 1, 1));
         }
-        assert!(!take_rate_slot(&mut rate, start, true));
+        assert!(!take_rate_slots(&mut rate, start, 1, 1));
         for _ in MAX_IDEMPOTENT_WRITES_PER_MINUTE..MAX_REQUESTS_PER_MINUTE {
-            assert!(take_rate_slot(&mut rate, start, false));
+            assert!(take_rate_slots(&mut rate, start, 1, 0));
         }
-        assert!(!take_rate_slot(&mut rate, start, false));
-        assert!(take_rate_slot(&mut rate, start + RATE_WINDOW, true));
+        assert!(!take_rate_slots(&mut rate, start, 1, 0));
+        assert!(take_rate_slots(&mut rate, start + RATE_WINDOW, 1, 1));
     }
     #[tokio::test]
     async fn auth_version_errors_and_tool_validation_are_structured() {
@@ -860,5 +888,121 @@ mod tests {
         let list = store::execute_at(&dir, "list", &json!({}), false).unwrap();
         assert_eq!(list.as_array().unwrap().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_large_list_preserves_response_and_item_errors() {
+        let token = "this-is-a-long-local-development-token";
+        let dir = std::env::temp_dir().join(format!("eggdone-http-large-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for index in 0..80 {
+            store::execute_at(
+                &dir,
+                "add",
+                &json!({"input":format!("large-{index} {}", "x".repeat(900))}),
+                true,
+            )
+            .unwrap();
+        }
+        let app = routes(test_state(token, &dir));
+        let single = request(
+            app.clone(),
+            Some(token),
+            Method::POST,
+            "/v1/tools/call",
+            r#"{"api_version":"v1","name":"list"}"#,
+        )
+        .await;
+        let single_body = to_bytes(single.into_body(), usize::MAX).await.unwrap();
+        assert!(single_body.len() > MAX_BODY_BYTES);
+        let expected: Value = serde_json::from_slice(&single_body).unwrap();
+        let response = request(app, Some(token), Method::POST, "/v1/batch",
+            r#"{"requests":[{"api_version":"v1","name":"list"},{"api_version":"v1","name":"unknown"},{"api_version":"v2","name":"list"}]}"#).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["results"][0]["status"], 200);
+        assert_eq!(value["results"][0]["response"], expected);
+        assert_eq!(
+            value["results"][1]["response"]["error"]["code"],
+            "NOT_FOUND"
+        );
+        assert_eq!(value["results"][2]["status"], 400);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_reserves_all_rate_slots_before_executing() {
+        let token = "this-is-a-long-local-development-token";
+        let dir = std::env::temp_dir().join(format!("eggdone-http-rate-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(token, &dir);
+        let app = routes(state.clone());
+        let body = r#"{"requests":[{"api_version":"v1","name":"add","arguments":{"input":"first"}},{"api_version":"v1","name":"add","arguments":{"input":"second"}}]}"#;
+        for (requests, writes) in [
+            (0, MAX_IDEMPOTENT_WRITES_PER_MINUTE - 1),
+            (MAX_REQUESTS_PER_MINUTE - 1, 0),
+        ] {
+            *state.rate.lock().await = RateState {
+                window_started: Some(tokio::time::Instant::now()),
+                requests,
+                idempotent_writes: writes,
+            };
+            let response = request(app.clone(), Some(token), Method::POST, "/v1/batch", body).await;
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+            let rows = store::execute_at(&dir, "list", &json!({}), false).unwrap();
+            assert!(rows.as_array().unwrap().is_empty());
+            let rate = state.rate.lock().await;
+            assert_eq!((rate.requests, rate.idempotent_writes), (requests, writes));
+        }
+        *state.rate.lock().await = RateState::default();
+        let response = request(app, Some(token), Method::POST, "/v1/batch", body).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let rate = state.rate.lock().await;
+        assert_eq!((rate.requests, rate.idempotent_writes), (2, 2));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_body_limit_and_error_catalog_remain_available() {
+        let token = "this-is-a-long-local-development-token";
+        let dir = std::env::temp_dir().join(format!("eggdone-http-limit-{}", uuid::Uuid::new_v4()));
+        let state = test_state(token, &dir);
+        let app = routes(state.clone());
+        let large = json!({"requests":[{"api_version":"v1","name":"add","arguments":{"input":"x".repeat(MAX_BODY_BYTES)}}]}).to_string();
+        for path in ["/v1/batch", "/v1/tools/call"] {
+            let response = request(app.clone(), Some(token), Method::POST, path, &large).await;
+            assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        }
+        assert!(!dir.exists());
+        let empty = request(
+            app.clone(),
+            Some(token),
+            Method::POST,
+            "/v1/batch",
+            r#"{"requests":[]}"#,
+        )
+        .await;
+        assert_eq!(empty.status(), StatusCode::OK);
+        assert_eq!(state.rate.lock().await.requests, 0);
+        let oversized_batch = json!({"requests":(0..17).map(|_| json!({"api_version":"v1","name":"list"})).collect::<Vec<_>>()}).to_string();
+        assert_eq!(
+            request(
+                app.clone(),
+                Some(token),
+                Method::POST,
+                "/v1/batch",
+                &oversized_batch
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let catalog = request(app, Some(token), Method::GET, "/v1/errors", "").await;
+        let bytes = to_bytes(catalog.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap()["errors"]["UNSUPPORTED_MEDIA_TYPE"],
+            415
+        );
     }
 }

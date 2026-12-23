@@ -1,3 +1,5 @@
+import { markdownEnd } from "./noteLinks";
+
 export interface MemoRichNode {
   type: string;
   text?: string;
@@ -32,11 +34,12 @@ function collapse(text: string) {
   return text.replace(WHITESPACE, " ").trim();
 }
 
-function richText(node: MemoRichNode): string {
-  if (node.type === "text") return node.text ?? "";
+function richText(node: MemoRichNode | null | undefined): string {
+  if (!node || typeof node !== "object") return "";
+  if (node.type === "text") return typeof node.text === "string" ? node.text : "";
   if (node.type === "image") return "[图片]";
   if (node.type === "hardBreak") return " ";
-  const children = node.content ?? [];
+  const children = Array.isArray(node.content) ? node.content : [];
   if (node.type === "paragraph" || node.type === "heading" || node.type === "codeBlock") {
     return children.map(richText).join("");
   }
@@ -49,11 +52,20 @@ export function memoPreview(content: string | null | undefined): string {
   let text = parsed.text;
   if (!text.trim()) return "";
   text = text.replace(/```[^\n]*\n?([\s\S]*?)```/g, " $1 ");
-  text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, "[图片]");
-  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  const token = /!?\[([^\]\r\n]*)\]\(/g;
+  let preview = "", offset = 0;
+  for (let match; (match = token.exec(text));) {
+    const end = markdownEnd(text, token.lastIndex);
+    token.lastIndex = end;
+    if (text[end] !== ")") continue;
+    preview += text.slice(offset, match.index) + (match[0].startsWith("!") ? "[图片]" : match[1]);
+    offset = token.lastIndex = end + 1;
+  }
+  text = preview + text.slice(offset);
   text = text.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "");
-  text = text.replace(/<[^>]+>/g, " ");
-  text = text.replace(/[*_~`>#]/g, "");
+  text = text.replace(/<\/?(?:a|b|br|div|em|i|img|li|ol|p|span|strong|ul)(?:\s[^<>]*)?\s*\/?>/gi, " ");
+  text = text.replace(/(^|\s)(_+)(\S(?:[\s\S]*?\S)?)\2(?=\s|[.,!?;:]|$)/g, "$1$3");
+  text = text.replace(/[*~`#]/g, "");
   return collapse(text);
 }
 
@@ -72,6 +84,10 @@ function uint16LE(bytes: Uint8Array, offset: number) {
 
 function uint32BE(bytes: Uint8Array, offset: number) {
   return ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+}
+
+function int32LE(bytes: Uint8Array, offset: number) {
+  return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24));
 }
 
 function ascii(bytes: Uint8Array, offset: number, length: number) {
@@ -121,8 +137,8 @@ export function imageSize(bytes: Uint8Array, mime = ""): ImageDimensions | null 
       return width > 0 && height > 0 ? { width, height } : null;
     }
     if (length >= 26) {
-      const width = uint32BE(bytes, 18) | 0;
-      const height = uint32BE(bytes, 22) | 0;
+      const width = int32LE(bytes, 18);
+      const height = int32LE(bytes, 22);
       const w = Math.abs(width), h = Math.abs(height);
       return w > 0 && h > 0 ? { width: w, height: h } : null;
     }

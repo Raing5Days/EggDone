@@ -61,7 +61,9 @@ export function dateTimeLocalToTimestamp(value: string) {
     0,
     0,
   ).getTime();
-  return Number.isFinite(timestamp) && timestamp >= 0 ? timestamp : null;
+  return Number.isFinite(timestamp) && timestamp >= 0 && timestampToDateTimeLocal(timestamp) === value
+    ? timestamp
+    : null;
 }
 
 export function snoozeReminderAt(now = new Date()) {

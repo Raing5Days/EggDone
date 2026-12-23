@@ -1,5 +1,5 @@
-use crate::todos;
-use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveTime, TimeZone};
+use crate::{schedule, todos};
+use chrono::{Datelike, Days, Local, NaiveDate, NaiveTime, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -47,7 +47,9 @@ pub fn add(
         // row inside the savepoint so a failed schedule cannot leave a partial task.
         let next = item
             .repeat_rule
-            .map(|rule| next_date(due, rule))
+            .map(|rule| {
+                schedule::next_repeat_due_date(&schedule::local_date_from_timestamp(due)?, rule)
+            })
             .transpose()?;
         let changed = tx
             .execute(
@@ -72,26 +74,6 @@ pub fn add(
 
 fn db_error(error: rusqlite::Error) -> String {
     format!("快速添加任务失败：{error}")
-}
-
-fn next_date(due: i64, rule: &str) -> Result<String, String> {
-    let date = Local
-        .timestamp_millis_opt(due)
-        .single()
-        .ok_or("到期时间无效")?
-        .date_naive();
-    let next = match rule {
-        "daily" => date.succ_opt(),
-        "weekly" => date.checked_add_days(Days::new(7)),
-        "monthly" => date.checked_add_months(Months::new(1)),
-        "weekdays" => date.checked_add_days(Days::new(match date.weekday().number_from_monday() {
-            5 => 3,
-            6 => 2,
-            _ => 1,
-        })),
-        _ => return Err("重复规则无效".into()),
-    };
-    Ok(next.ok_or("重复日期超出范围")?.to_string())
 }
 
 fn timestamp(date: NaiveDate, time: NaiveTime) -> Result<i64, String> {

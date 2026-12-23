@@ -91,7 +91,9 @@ curl.exe -X POST http://127.0.0.1:8765/v1/tools/call `
 
 HTTP 接口使用与 CLI、MCP 相同的工具目录和参数校验。版本化调用使用 `api_version`、`name`、`arguments`，写操作可以在外层增加 `request_id`。成功响应形如 `{"api_version":"v1","data":...}`。失败响应形如 `{"error":{"code":"INVALID_ARGUMENT","message":"…"}}`。`GET /health` 用于检查服务，`GET /v1/tools` 返回能力目录，`POST /v1/tools/call` 执行单个工具，`POST /v1/batch` 顺序执行最多 16 个调用，`GET /v1/errors` 返回稳定错误码和 HTTP 状态码映射。
 
-请求体上限为 64 KiB，最多同时处理 16 个请求。服务每分钟最多处理 120 个请求，其中 POST 请求最多 60 个。写入仍使用 SQLite 的忙等待设置处理跨进程并发，成功写入后会写入 `sync-request`，运行中的 NSH 会按现有同步流程刷新。数据库不可用时返回 `DATABASE_UNAVAILABLE` 和 `503`。HTTP 服务不会记录 token、标题或备注内容。
+单次入站请求体上限为 64 KiB，整个批次共用此上限，出站响应不受此入站限制。最多同时处理 16 个 HTTP 请求。服务每分钟最多处理 120 个调用，其中 POST 调用最多 60 个。`/v1/batch` 按子项数同时扣减总调用和 POST 配额，包括查询、失败项和幂等重试，不额外收取批次外层配额。执行前一次性预留整个批次的配额，任一配额不足则整批返回 `429 RATE_LIMITED`，不执行任何子项，也不扣减配额。空批次保持返回空结果且不扣配额。批次仍顺序执行，各子项保留自己的 `status` 和 `response`，业务失败不会回滚已经成功的其他子项。
+
+请求体超限返回 `413 BODY_TOO_LARGE`，缺失或不支持的 Content-Type 返回 `415 UNSUPPORTED_MEDIA_TYPE`，错误目录 `/v1/errors` 包含这些映射。写入仍使用 SQLite 的忙等待设置处理跨进程并发，成功写入后会写入 `sync-request`，运行中的 NSH 会按现有同步流程刷新。数据库不可用时返回 `DATABASE_UNAVAILABLE` 和 `503`。HTTP 服务不会记录 token、标题或备注内容。
 
 CLI 适合脚本和一次性命令，MCP stdio 适合受信任的本地 AI 客户端，HTTP 适合需要长期连接本机端口的自动化程序。三种入口共享工具目录、参数校验、SQLite 数据库、幂等 request-id 和版本冲突语义。HTTP 只在显式启动期间可用，调用方应处理服务停止和 `401`、`409`、`429`、`503` 等错误。
 
@@ -112,7 +114,7 @@ CLI 适合脚本和一次性命令，MCP stdio 适合受信任的本地 AI 客�
 }
 ```
 
-每行一条 JSON-RPC 2.0 消息。客户端先发送 `initialize`，收到结果后发送 `notifications/initialized`，再调用 `tools/list` 或 `tools/call`。支持 `ping`。分组工具名用连字符，例如 `group-create`，参数键使用下划线。布尔值、整数和 `null` 使用原生 JSON 类型。业务结果位于 `result.content[0].text`，失败时 `result.isError` 为 `true`。协议错误通过 `error` 返回。下面是一次只读查询的输入示例。
+每行一条 JSON-RPC 2.0 消息。空行与仅含空白的行会被跳过。每行最多 64 KiB，按 UTF-8 字节计数，不含换行符 LF，CRLF 中的 CR 计入上限。读取缓冲受此上限约束，超长行会被丢弃至行尾并返回一次 `-32700 Parse error`，随后继续处理下一行并保留当前初始化状态。文件末尾没有换行符的消息也会处理。客户端先发送 `initialize`，收到结果后发送 `notifications/initialized`，再调用 `tools/list` 或 `tools/call`。支持 `ping`。分组工具名用连字符，例如 `group-create`，参数键使用下划线。布尔值、整数和 `null` 使用原生 JSON 类型。业务结果位于 `result.content[0].text`，失败时 `result.isError` 为 `true`。协议错误通过 `error` 返回。下面是一次只读查询的输入示例。
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example","version":"1"}}}

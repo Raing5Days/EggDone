@@ -16,7 +16,7 @@ function sameMemos(previous: Memo[], next: Memo[]) {
     const a = previous[i], b = next[i];
     if (a.id !== b.id || a.uuid !== b.uuid || a.title !== b.title || a.group_uuid !== b.group_uuid ||
       a.pinned !== b.pinned || a.created_at !== b.created_at || a.updated_at !== b.updated_at ||
-      a.deleted_at !== b.deleted_at || a.content.length !== b.content.length) return false;
+      a.deleted_at !== b.deleted_at || a.content !== b.content) return false;
   }
   return true;
 }

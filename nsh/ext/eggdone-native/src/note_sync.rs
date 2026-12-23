@@ -94,9 +94,11 @@ pub(crate) fn merge_remote_document(
     remote: &NoteSyncDocument,
     generated_at: i64,
 ) -> Result<NoteSyncDocument, String> {
-    let local = build_document(connection, generated_at)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    let local = build_document(&transaction, generated_at)?;
     let merged = merge_documents(&local, remote, generated_at)?;
-    let transaction = connection.transaction().map_err(database_error)?;
 
     for note in &merged.notes {
         transaction
@@ -248,6 +250,52 @@ mod tests {
             deleted_at: None,
             updated_by: updated_by.to_string(),
         }
+    }
+
+    #[test]
+    fn merge_reads_local_snapshot_after_acquiring_write_lock() {
+        use std::{
+            sync::atomic::{AtomicBool, Ordering},
+            time::{Duration, Instant},
+        };
+        static WAITING: AtomicBool = AtomicBool::new(false);
+        fn busy(_: i32) -> bool {
+            WAITING.store(true, Ordering::Release);
+            std::thread::sleep(Duration::from_millis(1));
+            true
+        }
+        let path = std::env::temp_dir().join(format!("eggdone-merge-{}.sqlite3", Uuid::new_v4()));
+        let mut writer = Connection::open(&path).unwrap();
+        configure_connection(&writer).unwrap();
+        migrate(&mut writer).unwrap();
+        let remote = document(DEVICE_B, note("remote", 150, DEVICE_B));
+        merge_remote_document(&mut writer, &remote, 150).unwrap();
+        let tx = writer
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        tx.execute("UPDATE notes SET updated_at = 200", []).unwrap();
+        WAITING.store(false, Ordering::Release);
+        let merge_path = path.clone();
+        let merger = std::thread::spawn(move || {
+            let mut connection = Connection::open(merge_path).unwrap();
+            connection.busy_handler(Some(busy)).unwrap();
+            merge_remote_document(&mut connection, &remote, 300)
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !WAITING.load(Ordering::Acquire) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let waited = WAITING.load(Ordering::Acquire);
+        tx.commit().unwrap();
+        let merged = merger.join().unwrap().unwrap();
+        assert!(waited, "merge must contend with the local writer");
+        assert_eq!(merged.notes[0].updated_at, 200);
+        assert_eq!(
+            build_document(&writer, 301).unwrap().notes[0].updated_at,
+            200
+        );
+        drop(writer);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

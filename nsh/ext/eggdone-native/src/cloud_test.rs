@@ -8,10 +8,44 @@ use std::{
 };
 
 use crate::{
-    cloud, s3_sync,
+    cloud::{self, Request as CloudRequest},
+    s3_sync,
     sync::{build_document, SyncDocument},
 };
 use eggdone_core::{db, todos};
+
+#[test]
+fn read_only_cloud_requests_do_not_acquire_sync_lock() {
+    let runtime = s3_sync::SyncRuntime::default();
+    let _guard = runtime.acquire().unwrap();
+    let mut connection = db::open(Path::new(":memory:")).unwrap();
+    let current_thread = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let settings = current_thread
+        .block_on(cloud::execute(
+            &mut connection,
+            CloudRequest::Settings,
+            &runtime,
+        ))
+        .unwrap();
+    let head = current_thread.block_on(cloud::execute(
+        &mut connection,
+        CloudRequest::Head,
+        &runtime,
+    ));
+
+    assert!(settings.is_object());
+    assert_ne!(head.unwrap_err(), "同步正在进行，请稍候");
+    for request in [CloudRequest::Delete, CloudRequest::Test, CloudRequest::Sync] {
+        let error = current_thread
+            .block_on(cloud::execute(&mut connection, request, &runtime))
+            .unwrap_err();
+        assert_eq!(error, "同步正在进行，请稍候");
+    }
+}
 
 fn device(group: &str, task: &str) -> rusqlite::Connection {
     let db = db::open(Path::new(":memory:")).unwrap();

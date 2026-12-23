@@ -97,6 +97,21 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   const deleted = signal<{ kind: "todo"; todo: Todo; title: string } | { kind: "memo"; memo: Memo; title: string } | null>(null);
   const memoDraft = signal("");
   const expandedMemo = signal<number | null>(null);
+  let memoCloseGuard: { id: number; flush: () => boolean } | undefined;
+  function registerMemoFlush(id: number, flush: () => boolean) {
+    const guard = { id, flush };
+    memoCloseGuard = guard;
+    return () => { if (memoCloseGuard === guard) memoCloseGuard = undefined; };
+  }
+  function flushMemo() {
+    return !memoCloseGuard || memoCloseGuard.flush();
+  }
+  function expandMemo(id: number | null) {
+    if (expandedMemo() === id) return true;
+    if (!flushMemo()) return false;
+    expandedMemo.set(id);
+    return true;
+  }
   const error = runtimeError;
   const preview = quickPreview(draft, groups);
   const literal = signal(false);
@@ -351,14 +366,16 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
 
   function setFilter(mode: Filter) {
     const previous = filter();
+    if (mode !== "notes" && !expandMemo(null)) return false;
     filterTouched = true;
     filter.set(mode);
     rememberFilter(mode);
     if (mode === "notes" && previous !== "notes") selection.set(null);
-    if (mode !== "notes") expandedMemo.set(null);
+    return true;
   }
 
   function selectGroup(uuid: string | null) {
+    if (!flushMemo()) return false;
     selected.set(uuid);
     if (filter() === "notes" && expandedMemo() != null) {
       const editingMemo = memos().find(m => m.id === expandedMemo());
@@ -378,7 +395,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   }
 
   effect(() => {
-    if (!props.addRequest?.() || untracked(protectDraft)) return;
+    if (!props.addRequest?.() || untracked(protectDraft) || !untracked(() => expandMemo(null))) return;
     page.set("tasks");
     editing.set(null);
     selection.set(null);
@@ -415,6 +432,14 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at - a.created_at || b.id - a.id);
   });
 
+  function setQuery(value: string) {
+    if (!flushMemo()) return false;
+    query.set(value);
+    const id = expandedMemo();
+    if (id !== null && !visibleMemos().some(memo => memo.id === id)) expandedMemo.set(null);
+    return true;
+  }
+
   const headerCount = computed(() =>
     `待办 ${todos().length - done()}   ·   已完成 ${done()}${memos().length > 0 ? `   ·   笔记 ${memos().length}` : ""}`);
 
@@ -424,6 +449,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     if (index >= 0) setTimeout(() => scroll?.(index), 0);
   }
   function reveal(id: number | null, mode: Filter) {
+    if (!expandMemo(null)) return;
     page.set("tasks");
     query.set("");
     searching.set(false);
@@ -505,6 +531,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   cleanup(() => { clearTimeout(undoTimer); clearDragTimers(); });
 
   function addMemo() {
+    if (!flushMemo()) return;
     const title = Array.from(memoDraft().trim()).slice(0, 200).join("");
     const result = memoDispatch({ op: "memo_add", title, content: "", group_uuid: groupFor(selected())?.uuid ?? null });
     if (!result) return;
@@ -521,6 +548,11 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     return memoDispatch({ op: "memo_update", id, title, content }) !== null;
   }
 
+  function editingMemo() {
+    const id = expandedMemo();
+    return id === null ? undefined : memos().find(memo => memo.id === id);
+  }
+
   function moveMemo(memo: Memo, groupUuid: string | null) {
     const ok = memoDispatch({ op: "memo_move", id: memo.id, group_uuid: groupUuid }) !== null;
     if (ok && expandedMemo() === memo.id) {
@@ -535,12 +567,12 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   }
 
   function removeMemo(memo: Memo) {
-    if (memoDispatch({ op: "memo_delete", id: memo.id }) !== null) {
-      clearTimeout(undoTimer);
-      deleted.set({ kind: "memo", memo, title: memo.title.trim() || "未命名笔记" });
-      undoTimer = setTimeout(() => deleted.set(null), 5000);
-      if (expandedMemo() === memo.id) expandedMemo.set(null);
-    }
+    if (memoDispatch({ op: "memo_delete", id: memo.id }) === null) return false;
+    clearTimeout(undoTimer);
+    deleted.set({ kind: "memo", memo, title: memo.title.trim() || "未命名笔记" });
+    undoTimer = setTimeout(() => deleted.set(null), 5000);
+    if (expandedMemo() === memo.id) expandedMemo.set(null);
+    return true;
   }
 
   function remove(todo: Todo, scope?: string) {
@@ -585,7 +617,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
                 <Text style={{ color: color("foreground"), fontSize: 19 * fontScale(), fontWeight: 800 }}>EggDone</Text>
                 <Text testID="todo-count" style={{ color: color("muted-foreground"), fontSize: 12 * fontScale() }}>{headerCount()}</Text>
               </View>
-              <View testID="search-toggle" role="button" onPress={() => { searching.set(!searching()); query.set(""); }}
+              <View testID="search-toggle" role="button" onPress={() => { if (setQuery("")) searching.set(!searching()); }}
                 style={{ ...action, ...row, gap: 7, paddingHorizontal: 10, backgroundColor: color("secondary") }} hoverStyle={{ backgroundColor: color("eg-button-hover") }}>
                 <View style={{ width: 11, height: 11, borderWidth: 1.5, borderRadius: 6, borderColor: color("foreground") }}>
                   <View style={{ position: "absolute", width: 6, height: 1.5, right: -5, bottom: -2, backgroundColor: color("foreground"), transform: [{ rotate: "45deg" }] }} />
@@ -655,8 +687,8 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
             {searching() && (
               <View style={{ ...row, backgroundColor: color("card"), borderWidth: 1, borderColor: color("border"), borderRadius: 10, paddingHorizontal: 10 }}>
                 <Input testID="search-input" autoFocus style={{ ...field(), fontSize: 14 * fontScale() }}
-                  placeholder={filter() === "notes" ? "搜索笔记标题或正文" : "搜索任务标题或备注"} value={query()} onChange={e => query.set(e.value)} />
-                <View role="button" testID="search-clear" style={action} onPress={() => query.set("")}>
+                  placeholder={filter() === "notes" ? "搜索笔记标题或正文" : "搜索任务标题或备注"} value={query()} onChange={e => setQuery(e.value)} />
+                <View role="button" testID="search-clear" style={action} onPress={() => setQuery("")}>
                   <Text style={{ fontSize: 12 * fontScale(), color: color("muted-foreground") }}>清空</Text>
                 </View>
               </View>
@@ -676,7 +708,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
             </View>
             {filter() === "notes" ? (
               <Memos memos={visibleMemos} groups={groups} dispatchGroup={dispatchGroup} expanded={expandedMemo}
-                setExpanded={id => expandedMemo.set(id)} narrow={narrow} save={saveMemo} move={moveMemo} pin={pinMemo} remove={removeMemo}
+                setExpanded={expandMemo} registerFlushBeforeClose={registerMemoFlush} editingMemo={editingMemo} narrow={narrow} save={saveMemo} move={moveMemo} pin={pinMemo} remove={removeMemo}
                 empty={() => (
                   <View testID="memo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
                     <Egg />

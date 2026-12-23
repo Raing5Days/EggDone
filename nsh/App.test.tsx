@@ -3,6 +3,21 @@ import { noteParts } from "./noteLinks";
 import { dataUrl, fitImage, hostOf, imageSize, memoPreview, normalizeWebUrl, parseMemoDocument } from "./MemoContent";
 import { DRAG_WATCHDOG_MS } from "./dragSession";
 import { palettes } from "./themes";
+import { Todos } from "eggdone-native";
+import type { Memo } from "./types";
+
+function memoCommand(command: object): Memo[] {
+  if (!Todos.isolated()) throw new Error("Note tests require the isolated wrapper database");
+  const result: unknown = JSON.parse(Todos.dispatch(JSON.stringify(command)));
+  if (!Array.isArray(result)) throw new Error(JSON.stringify(result));
+  return result as Memo[];
+}
+
+function memoId(title: string) {
+  const memo = memoCommand({ op: "memos" }).find(item => item.title === title);
+  if (!memo) throw new Error(`Missing note ${title}`);
+  return memo.id;
+}
 
 const rgba = (value: string) => value.toLowerCase() + (value.length === 7 ? "ff" : "");
 
@@ -520,6 +535,58 @@ test("notes create, edit, group, pin, search, delete and restore", async () => {
   await reopened.press("group-select-all");
   await reopened.waitFor("memo-open-1");
   expect(reopened.texts()).toContain("周报");
+});
+
+test("expanded notes keep unrelated rows live through deletion and search", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760, clock: {} });
+  await app.press("filter-notes");
+  await app.type("memo-input", "ACT-4 first");
+  await app.press("memo-add");
+  const first = memoId("ACT-4 first");
+  await app.waitFor(`memo-editor-${first}`);
+  await app.press(`memo-collapse-${first}`);
+  await app.type("memo-input", "ACT-4 second");
+  await app.press("memo-add");
+  const second = memoId("ACT-4 second");
+  await app.waitFor(`memo-editor-${second}`);
+  await app.type(`memo-title-${second}`, " keep session");
+  await app.type(`memo-editor-${second}`, "draft X");
+  await app.keyboard.press("shift+left");
+  await app.wait(200);
+  expect(app.texts()).toContain("保存中…");
+  await app.press(`memo-pin-${first}`);
+  expect(app.accessibility(`memo-pin-${first}`)?.pressed).toBe("true");
+  await app.press(`memo-delete-${first}`);
+  expect(app.layout(`memo-open-${first}`)).toBeNull();
+  expect(app.layout(`memo-editor-${second}`)).not.toBeNull();
+  await app.type(`memo-editor-${second}`, "continued");
+  await app.wait(700);
+  expect(app.texts()).toContain("已保存");
+  expect(app.texts().join("|")).toContain("draft continued");
+  await app.press("search-toggle");
+  await app.type("search-input", "second");
+  expect(app.layout(`memo-editor-${second}`)).not.toBeNull();
+  await app.press("search-clear");
+  await app.type("search-input", "no matching note");
+  expect(app.texts()).toContain("没有匹配的笔记");
+  expect(app.layout(`memo-editor-${second}`)).toBeNull();
+  expect(app.value("search-input")).toBe("no matching note");
+});
+
+test("a failed note save prevents tab changes and keeps the editor mounted", async () => {
+  const title = "ACT-4 save failure";
+  memoCommand({ op: "memo_add", title, content: "", group_uuid: null });
+  const id = memoId(title);
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760 });
+  await app.press("filter-notes");
+  await app.press(`memo-open-${id}`);
+  await app.type(`memo-title-${id}`, " unsaved draft");
+  memoCommand({ op: "memo_delete", id });
+  await app.press("filter-all");
+  expect(app.layout(`memo-editor-${id}`)).not.toBeNull();
+  expect(app.texts()).toContain("保存失败，请重试");
+  expect(app.texts()).toContain("笔记");
+  expect(app.value(`memo-title-${id}`)).toContain("unsaved draft");
 });
 
 test("note autosave keeps the editor session and pending local UI", async () => {

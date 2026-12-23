@@ -1,5 +1,5 @@
 import { color } from "./theme";
-import { effect, Image, List, signal, Text, View, type JSX } from "nsh";
+import { computed, Image, List, Text, untracked, View, type JSX } from "nsh";
 import type { Memo, TodoGroup } from "./types";
 import pin from "./pin.svg";
 import trash from "./trash.svg";
@@ -21,26 +21,29 @@ export interface MemosProps {
   save: (id: number, title: string, content: string) => boolean;
   move: (memo: Memo, groupUuid: string | null) => boolean;
   pin: (memo: Memo) => boolean;
-  remove: (memo: Memo) => void;
+  remove: (memo: Memo) => boolean;
   empty: () => JSX.Element;
+  registerFlushBeforeClose?: (id: number, flush: () => boolean) => () => void;
+  editingMemo?: () => Memo | undefined;
 }
 
 function MemoRow(props: MemosProps & { item: () => Memo }) {
+  const rowId = untracked(props.item).id;
   function titleOf(memo: Memo) {
     return memo.title.trim() || "未命名笔记";
   }
 
   return (
-    <View testID={`memo-${props.item().id}`}
-      style={{ paddingHorizontal: props.expanded() === props.item().id ? 10 : 7, paddingVertical: props.expanded() === props.item().id ? 10 : 6,
-        minHeight: props.expanded() === props.item().id ? undefined : 50, gap: 5, borderWidth: 1,
-        borderColor: props.expanded() === props.item().id ? color("eg-selected-border") : props.item().pinned ? color("eg-pinned-border") : color("border"),
-        borderRadius: props.expanded() === props.item().id ? 14 : 12,
-        backgroundColor: props.item().pinned ? (props.expanded() === props.item().id ? color("eg-pinned-expanded") : color("eg-pinned")) : color("card") }}>
-      {props.expanded() === props.item().id ? (
+    <View testID={`memo-${rowId}`}
+      style={{ paddingHorizontal: props.expanded() === rowId ? 10 : 7, paddingVertical: props.expanded() === rowId ? 10 : 6,
+        minHeight: props.expanded() === rowId ? undefined : 50, gap: 5, borderWidth: 1,
+        borderColor: props.expanded() === rowId ? color("eg-selected-border") : props.item().pinned ? color("eg-pinned-border") : color("border"),
+        borderRadius: props.expanded() === rowId ? 14 : 12,
+        backgroundColor: props.item().pinned ? (props.expanded() === rowId ? color("eg-pinned-expanded") : color("eg-pinned")) : color("card") }}>
+      {props.expanded() === rowId ? (
         <MemoEditor memo={props.item} groups={props.groups} dispatchGroup={props.dispatchGroup} narrow={props.narrow}
           save={props.save} move={props.move} pin={props.pin} remove={props.remove}
-          collapse={() => props.setExpanded(null)} />
+          collapse={() => props.setExpanded(null)} registerFlushBeforeClose={props.registerFlushBeforeClose} />
       ) : (
         <View style={{ ...row, gap: 4 }}>
           <View style={{ width: 3, alignSelf: "stretch", marginVertical: 3, borderRadius: 2, backgroundColor: props.item().pinned ? color("eg-focus") : color("eg-pin-line") }} />
@@ -74,21 +77,24 @@ function MemoRow(props: MemosProps & { item: () => Memo }) {
 }
 
 export function Memos(props: MemosProps) {
-  // While a note is open, its editor owns the working copy. Refreshing the
-  // list (autosave, sync or watcher) must not recreate the editor and reset
-  // its caret, selection or undo history. Refresh the list on open/close.
-  const rows = signal<Memo[]>(props.memos());
-  let expandedId = props.expanded();
-  effect(() => {
-    const nextExpanded = props.expanded();
-    const nextRows = props.memos();
-    if (nextExpanded !== expandedId || nextExpanded === null) rows.set(nextRows);
-    expandedId = nextExpanded;
+  // Keep the active row available until its close guard succeeds, including
+  // external deletion/filter changes. Every other row follows the live list.
+  let editingSnapshot: Memo | undefined;
+  const rows = computed(() => {
+    const items = props.memos();
+    const id = props.expanded();
+    const editing = id === null ? undefined : props.editingMemo?.();
+    if (editing || editingSnapshot?.id !== id) editingSnapshot = editing;
+    return id !== null && editingSnapshot?.id === id && !items.some(item => item.id === id)
+      ? [editingSnapshot, ...items]
+      : items;
   });
+  // Keep the List mounted across saves so the editor retains its selection and undo stack.
+  const empty = computed(() => rows().length === 0);
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
-      {rows().length === 0 ? props.empty() : (
+      {empty() ? props.empty() : (
         <List testID="memo-list" each={rows()} keyExtractor={m => String(m.id)} estimatedItemSize={64}
           style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
           {item => <MemoRow {...props} item={item} />}

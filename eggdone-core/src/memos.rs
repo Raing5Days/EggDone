@@ -116,7 +116,8 @@ pub fn restore_memo_in_connection(connection: &Connection, id: i64) -> Result<Me
         .execute(
             "
             UPDATE memos
-            SET deleted_at = NULL, updated_at = ?1, updated_by = ?2
+            SET deleted_at = NULL, updated_at = ?1, updated_by = ?2,
+                group_uuid = (SELECT uuid FROM groups WHERE uuid = memos.group_uuid AND deleted_at IS NULL)
             WHERE id = ?3 AND deleted_at IS NOT NULL
             ",
             params![
@@ -294,9 +295,16 @@ mod tests {
             .unwrap()
             .to_string();
         move_memo_in_connection(&connection, memo.id, Some(group_uuid.clone())).unwrap();
+        let deleted =
+            create_memo_in_connection(&connection, "撤销", "", Some(group_uuid.clone())).unwrap();
+        delete_memo_in_connection(&connection, deleted.id).unwrap();
         todos::delete_group_in_connection(&mut connection, &group_uuid).unwrap();
+        assert!(restore_memo_in_connection(&connection, deleted.id)
+            .unwrap()
+            .group_uuid
+            .is_none());
         let after = list_memos_from_connection(&connection).unwrap();
-        assert!(after[0].group_uuid.is_none());
+        assert!(after.iter().all(|item| item.group_uuid.is_none()));
         assert!(move_memo_in_connection(&connection, memo.id, Some("bad".into())).is_err());
     }
 

@@ -39,6 +39,18 @@ test("round trips local datetime input values", () => {
   expect(timestampToDateTimeLocal(timestamp!)).toBe("2026-06-09T14:30");
   expect(defaultCustomReminderDateTime("2026-06-09")).toBe("2026-06-09T09:00");
   expect(dateTimeLocalToTimestamp("2026/06/09 14:30")).toBeNull();
+  expect(dateTimeLocalToTimestamp("2026-02-31T10:00")).toBeNull();
+  expect(dateTimeLocalToTimestamp("2026-06-09T25:30")).toBeNull();
+  for (const value of [
+    "2026-02-29T10:00", "2026-04-31T10:00", "2026-00-09T10:00", "2026-13-09T10:00",
+    "2026-06-00T10:00", "2026-06-09T24:00", "2026-06-09T10:60", "1960-06-09T10:00",
+  ]) {
+    expect(dateTimeLocalToTimestamp(value)).toBeNull();
+  }
+  const leapDay = dateTimeLocalToTimestamp("2028-02-29T10:00");
+  expect(leapDay).not.toBeNull();
+  expect(timestampToDateTimeLocal(leapDay!)).toBe("2028-02-29T10:00");
+  expect(reminderAtForDate("2026-06-09", "custom", "2026-02-31T10:00")).toBeNull();
 });
 
 test("snoozes reminders by ten minutes", () => {

@@ -153,6 +153,16 @@ pub(crate) fn merge_documents(
             .or_insert_with(|| todo.clone());
     }
 
+    // Resolve membership only after both sets of group records have been merged.
+    for todo in merged.values_mut() {
+        if todo.group_uuid.as_ref().is_some_and(|uuid| {
+            merged_groups
+                .get(uuid)
+                .is_none_or(|group| group.deleted_at.is_some())
+        }) {
+            todo.group_uuid = None;
+        }
+    }
     let todos = collapse_duplicate_active_repeat_instances(
         merged.into_values().collect(),
         generated_at,
@@ -210,6 +220,17 @@ pub(crate) fn merge_remote_document(
             )
             .map_err(database_error)?;
     }
+
+    // Memos are local-only but share the list of synced groups.
+    transaction
+        .execute(
+            "UPDATE memos SET group_uuid = NULL, updated_at = MAX(updated_at, ?1), updated_by = ?2
+         WHERE group_uuid IS NOT NULL AND NOT EXISTS (
+             SELECT 1 FROM groups WHERE uuid = memos.group_uuid AND deleted_at IS NULL
+         )",
+            params![generated_at, merged.device_id],
+        )
+        .map_err(database_error)?;
 
     for todo in &merged.todos {
         let existing_due_at = transaction
@@ -374,7 +395,7 @@ pub(crate) fn validate_document(document: &SyncDocument) -> Result<(), String> {
         if todo
             .due_date
             .as_deref()
-            .is_some_and(|value| !is_valid_date_only(value))
+            .is_some_and(|value| crate::schedule::parse_date(value).is_err())
         {
             return Err("同步文件包含无效到期日期".to_string());
         }
@@ -569,7 +590,7 @@ fn validate_repeat_fields(
         let Some(next_due_date) = repeat_next_due_date else {
             return Err(format!("{source}包含缺失的下次重复日期"));
         };
-        if !is_valid_date_only(next_due_date) {
+        if crate::schedule::parse_date(next_due_date).is_err() {
             return Err(format!("{source}包含无效下次重复日期"));
         }
     } else if repeat_next_due_date.is_some() {
@@ -589,42 +610,6 @@ fn map_sync_group(row: &rusqlite::Row<'_>) -> rusqlite::Result<SyncGroup> {
         deleted_at: row.get(6)?,
         updated_by: row.get(7)?,
     })
-}
-
-fn is_valid_date_only(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return false;
-    }
-    if !bytes
-        .iter()
-        .enumerate()
-        .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
-    {
-        return false;
-    }
-
-    let Ok(year) = value[0..4].parse::<u32>() else {
-        return false;
-    };
-    let Ok(month) = value[5..7].parse::<u32>() else {
-        return false;
-    };
-    let Ok(day) = value[8..10].parse::<u32>() else {
-        return false;
-    };
-    let max_day = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => return false,
-    };
-    (1..=max_day).contains(&day)
-}
-
-fn is_leap_year(year: u32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
 fn database_error(error: rusqlite::Error) -> String {
@@ -895,6 +880,42 @@ mod tests {
             persisted.todos[0].group_uuid.as_deref(),
             Some(persisted.groups[0].uuid.as_str())
         );
+    }
+
+    #[test]
+    fn merged_group_tombstone_detaches_newer_todos_and_local_memos() {
+        let mut conn = crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        eggdone_core::todos::create_group_in_connection(&conn, "Work").unwrap();
+        let local = build_document(&conn, 1).unwrap();
+        let mut group = local.groups[0].clone();
+        eggdone_core::memos::create_memo_in_connection(
+            &conn,
+            "local",
+            "text",
+            Some(group.uuid.clone()),
+        )
+        .unwrap();
+        group.updated_at += 1;
+        group.deleted_at = Some(group.updated_at);
+        let mut newer = todo("newer", group.updated_at + 1, DEVICE_B);
+        newer.group_uuid = Some(group.uuid.clone());
+        let mut remote = document(DEVICE_B, vec![newer]);
+        remote.groups.push(group);
+        let merged = merge_remote_document(&mut conn, &remote, 10).unwrap();
+        assert!(merged.todos[0].group_uuid.is_none());
+        assert_eq!(merged.todos, build_document(&conn, 11).unwrap().todos);
+        assert_eq!(
+            merged.todos,
+            merge_documents(&remote, &merged, 12).unwrap().todos
+        );
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM memos WHERE group_uuid IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
     }
 
     #[test]

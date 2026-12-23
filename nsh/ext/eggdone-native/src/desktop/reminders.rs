@@ -73,7 +73,7 @@ fn show(item: Reminder) -> Result<(), String> {
 fn deliver(
     conn: &mut Connection,
     now: i64,
-    mut notify: impl FnMut(Reminder) -> Result<(), String>,
+    mut notify: impl FnMut(Reminder, &Connection) -> Result<(), String>,
 ) -> Result<(), String> {
     let device = db::device_id(conn).map_err(|e| e.to_string())?;
     for _ in 0..5 {
@@ -87,21 +87,41 @@ fn deliver(
             |row| Ok(Reminder { id: row.get(0)?, uuid: row.get(1)?, title: row.get(2)?, at: row.get(3)? }),
         ).optional().map_err(|e| e.to_string())?;
         let Some(item) = due else { break };
-        // Claim before posting so two running hosts cannot both send the same toast.
-        // Dropping the transaction on failure makes it eligible for retry.
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
-        let claimed = tx.execute(
-            "INSERT OR IGNORE INTO reminder_deliveries(todo_uuid, device_id, reminder_at, fired_at)
-             SELECT uuid, ?1, reminder_at, ?2 FROM todos WHERE uuid = ?3 AND reminder_at = ?4
-               AND completed = 0 AND deleted_at IS NULL AND archived_at IS NULL",
-            params![device, now, item.uuid, item.at],
-        ).map_err(|e| e.to_string())?;
+        // Commit the claim before calling the notification service so SQLite's write lock
+        // is never held across WinRT IPC. Remove the claim if posting fails so it can retry.
+        let claimed = {
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            let claimed = tx.execute(
+                "INSERT OR IGNORE INTO reminder_deliveries(todo_uuid, device_id, reminder_at, fired_at)
+                 SELECT uuid, ?1, reminder_at, ?2 FROM todos WHERE uuid = ?3 AND reminder_at = ?4
+                   AND completed = 0 AND deleted_at IS NULL AND archived_at IS NULL",
+                params![device, now, item.uuid, item.at],
+            ).map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            claimed
+        };
         if claimed != 0 {
-            notify(item)?;
+            let uuid = item.uuid.clone();
+            let at = item.at;
+            if let Err(error) = notify(item, conn) {
+                conn.execute(
+                    "DELETE FROM reminder_deliveries
+                     WHERE todo_uuid = ?1 AND device_id = ?2 AND reminder_at = ?3",
+                    params![uuid, device, at],
+                )
+                .map_err(|cleanup_error| {
+                    format!("{error}; 清理提醒投递标记失败：{cleanup_error}")
+                })?;
+                return Err(error);
+            }
         }
-        tx.commit().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn finish_tick(result: Result<(), String>) -> Result<String, String> {
+    result?;
+    Ok(take_actions().unwrap_or_else(|| "{}".into()))
 }
 
 pub(super) fn tick() -> Result<String, String> {
@@ -117,11 +137,7 @@ pub(super) fn tick() -> Result<String, String> {
         *slot = Some(db::open(&crate::database_path()?).map_err(|e| e.to_string())?);
     }
     if let Some(conn) = slot.as_mut() {
-        let result = deliver(conn, db::now_millis(), show);
-        if let Some(reply) = take_actions() {
-            return Ok(reply);
-        }
-        result?;
+        return finish_tick(deliver(conn, db::now_millis(), |item, _| show(item)));
     }
     Ok("{}".into())
 }
@@ -143,8 +159,11 @@ pub(super) fn take_actions() -> Option<String> {
 mod tests {
     use super::*;
 
+    static ACTION_TEST: Mutex<()> = Mutex::new(());
+
     #[test]
     fn click_and_refresh_are_consumed_once() {
+        let _guard = ACTION_TEST.lock().unwrap();
         let item = Reminder {
             id: 42,
             uuid: "example".into(),
@@ -159,27 +178,74 @@ mod tests {
     }
 
     #[test]
+    fn delivery_error_is_returned_before_pending_actions_are_consumed() {
+        let _guard = ACTION_TEST.lock().unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        eggdone_core::dispatch_on(&mut conn, r#"{"op":"add","title":"example"}"#).unwrap();
+        conn.execute("UPDATE todos SET reminder_at = 1000", [])
+            .unwrap();
+        activate(
+            &Reminder {
+                id: 42,
+                uuid: "example".into(),
+                title: "example".into(),
+                at: 1000,
+            },
+            None,
+        )
+        .unwrap();
+
+        let result = finish_tick(deliver(&mut conn, 1000, |_, _| {
+            Err("toast failed".to_string())
+        }));
+        assert_eq!(result.unwrap_err(), "toast failed");
+        let reply: serde_json::Value = serde_json::from_str(&take_actions().unwrap()).unwrap();
+        assert_eq!(reply["locate"], 42);
+    }
+
+    #[test]
     fn retry_deduplicate_and_reschedule() {
         let mut conn = Connection::open_in_memory().unwrap();
         db::migrate(&mut conn).unwrap();
         eggdone_core::dispatch_on(&mut conn, r#"{"op":"add","title":"example"}"#).unwrap();
         conn.execute("UPDATE todos SET reminder_at = 1000", [])
             .unwrap();
-        deliver(&mut conn, 999, |_| panic!("early toast")).unwrap();
-        assert!(deliver(&mut conn, 1000, |_| Err("failed".into())).is_err());
+        deliver(&mut conn, 999, |_, _| panic!("early toast")).unwrap();
+        let mut lock_was_free = false;
+        assert_eq!(
+            deliver(&mut conn, 1000, |_, connection| {
+                lock_was_free = connection
+                    .execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
+                    .is_ok();
+                Err("failed".into())
+            })
+            .unwrap_err(),
+            "failed"
+        );
+        assert!(
+            lock_was_free,
+            "notification must run outside a write transaction"
+        );
+        let deliveries: i64 = conn
+            .query_row("SELECT count(*) FROM reminder_deliveries", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(deliveries, 0, "failed posts must release their claim");
         let mut posted = None;
-        deliver(&mut conn, 1001, |item| {
+        deliver(&mut conn, 1001, |item, _| {
             posted = Some(item);
             Ok(())
         })
         .unwrap();
         let item = posted.unwrap();
-        deliver(&mut conn, 1002, |_| panic!("duplicate toast")).unwrap();
+        deliver(&mut conn, 1002, |_, _| panic!("duplicate toast")).unwrap();
         assert!(snooze(&conn, &item, 2000, 10).unwrap());
         assert!(!snooze(&conn, &item, 3000, 60).unwrap());
-        deliver(&mut conn, 601999, |_| panic!("early snooze")).unwrap();
+        deliver(&mut conn, 601999, |_, _| panic!("early snooze")).unwrap();
         let mut count = 0;
-        deliver(&mut conn, 602000, |next| {
+        deliver(&mut conn, 602000, |next, _| {
             assert_eq!(next.id, item.id);
             count += 1;
             Ok(())
@@ -188,6 +254,6 @@ mod tests {
         assert_eq!(count, 1);
         conn.execute("UPDATE todos SET completed = 1, reminder_at = 700000", [])
             .unwrap();
-        deliver(&mut conn, 700000, |_| panic!("completed task")).unwrap();
+        deliver(&mut conn, 700000, |_, _| panic!("completed task")).unwrap();
     }
 }

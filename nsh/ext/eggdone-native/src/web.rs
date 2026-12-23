@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -29,13 +30,7 @@ pub async fn preview(raw: &str) -> Result<String, String> {
     } else {
         format!("https://{input}")
     };
-    let url = Url::parse(&candidate).map_err(|_| "网页链接格式不正确".to_string())?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err("仅支持 http 或 https 链接".to_string());
-    }
-    if url.host_str().is_none() {
-        return Err("网页链接格式不正确".to_string());
-    }
+    let url = parse_validated_url(&candidate)?;
 
     let worker = crate::cloud::worker()?;
     worker
@@ -45,38 +40,38 @@ pub async fn preview(raw: &str) -> Result<String, String> {
 }
 
 async fn fetch(url: &Url) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .connect_timeout(Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) EggDone/1.0")
-        .build()
-        .map_err(|_| "初始化网页请求失败".to_string())?;
     let request = tokio::time::timeout(Duration::from_secs(10), async {
-        let mut response = client
-            .get(url.clone())
-            .header(
-                reqwest::header::ACCEPT,
-                "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-            )
-            .send()
-            .await
-            .map_err(request_error)?;
-        let final_url = response.url().to_string();
+        let mut current = url.clone();
+        let mut redirects = 0;
+        let mut response = loop {
+            validate_url(&current)?;
+            let addresses = resolve_public(&current).await?;
+            // A fresh client pins this hop's DNS result and cannot reuse an old connection.
+            let client = preview_client(&current, &addresses)?;
+            let response = client
+                .get(current.clone())
+                .header(
+                    reqwest::header::ACCEPT,
+                    "text/html,application/xhtml+xml;q=0.9",
+                )
+                .send()
+                .await
+                .map_err(request_error)?;
+            if let Some(next) =
+                redirect_target(&current, response.status(), response.headers(), redirects)?
+            {
+                current = next;
+                redirects += 1;
+                continue;
+            }
+            break response;
+        };
+        let final_url = current.to_string();
         let status = response.status();
         if !status.is_success() {
             return Err(format!("网页返回 HTTP {}", status.as_u16()));
         }
-        if let Some(content_type) = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-        {
-            let lower = content_type.to_ascii_lowercase();
-            if !lower.contains("html") && !lower.contains("xml") {
-                return Err("该链接不是网页（不是 HTML 内容）".to_string());
-            }
-        }
+        validate_content_type(response.headers())?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(request_error)? {
             if bytes.len() >= MAX_BYTES {
@@ -100,6 +95,166 @@ async fn fetch(url: &Url) -> Result<String, String> {
         "url": final_url,
     })
     .to_string())
+}
+
+fn parse_validated_url(raw: &str) -> Result<Url, String> {
+    reject_userinfo(raw)?;
+    let url = Url::parse(raw).map_err(|_| "网页链接格式不正确".to_string())?;
+    validate_url(&url)?;
+    Ok(url)
+}
+
+fn reject_userinfo(raw: &str) -> Result<(), String> {
+    let authority = raw
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .or_else(|| raw.strip_prefix("//"))
+        .unwrap_or_default()
+        .split(['/', '\\', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    if authority.contains('@') {
+        return Err("网页链接不能包含用户名或密码".to_string());
+    }
+    Ok(())
+}
+
+fn validate_url(url: &Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("仅支持有效的 http 或 https 链接".to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("网页链接不能包含用户名或密码".to_string());
+    }
+    if let Some(host) = url.host() {
+        if let url::Host::Ipv4(ip) = host {
+            if !is_public_ip(IpAddr::V4(ip)) {
+                return Err("网页链接不能指向非公网地址".to_string());
+            }
+        } else if let url::Host::Ipv6(ip) = host {
+            if !is_public_ip(IpAddr::V6(ip)) {
+                return Err("网页链接不能指向非公网地址".to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(a == 0
+                || a == 10
+                || a == 100 && (64..=127).contains(&b)
+                || a == 127
+                || a == 169 && b == 254
+                || a == 172 && (16..=31).contains(&b)
+                || a == 192 && b == 168
+                || a == 192 && b == 0 && (c == 0 || c == 2)
+                || a == 192 && b == 88 && c == 99
+                || a == 198 && (b == 18 || b == 19)
+                || a == 198 && b == 51 && c == 100
+                || a == 203 && b == 0 && c == 113
+                || a >= 224)
+        }
+        IpAddr::V6(ip) => {
+            if let Some(ipv4) = ip.to_ipv4_mapped() {
+                return is_public_ip(IpAddr::V4(ipv4));
+            }
+            let segments = ip.segments();
+            // Only global unicast (2000::/3) is eligible. Exclude protocol and
+            // documentation assignments from 2001::/23 and 2002::/16 as well.
+            (segments[0] & 0xe000) == 0x2000
+                && !(segments[0] == 0x2001 && segments[1] <= 0x01ff)
+                && !(segments[0] == 0x2001 && segments[1] == 0x0db8)
+                && segments[0] != 0x2002
+                && !(segments[0] == 0x3fff && (segments[1] & 0xfff0) == 0x0000)
+        }
+    }
+}
+
+async fn resolve_public(url: &Url) -> Result<Vec<SocketAddr>, String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "网页链接格式不正确".to_string())?;
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| "网页链接格式不正确".to_string())?;
+    let addresses = match url.host() {
+        Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
+        Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
+        _ => tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|_| "无法解析网页地址".to_string())?
+            .collect(),
+    };
+    validate_resolved_addrs(&addresses)?;
+    Ok(addresses)
+}
+
+fn validate_resolved_addrs(addresses: &[SocketAddr]) -> Result<(), String> {
+    if addresses.is_empty() || addresses.iter().any(|address| !is_public_ip(address.ip())) {
+        return Err("网页链接解析到了非公网地址".to_string());
+    }
+    Ok(())
+}
+
+fn preview_client(url: &Url, addresses: &[SocketAddr]) -> Result<reqwest::Client, String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "网页链接格式不正确".to_string())?;
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .connect_timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) EggDone/1.0");
+    if matches!(url.host(), Some(url::Host::Domain(_))) {
+        builder = builder.resolve_to_addrs(host, addresses);
+    }
+    builder
+        .build()
+        .map_err(|_| "初始化网页请求失败".to_string())
+}
+
+fn redirect_target(
+    current: &Url,
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    redirects: usize,
+) -> Result<Option<Url>, String> {
+    if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return Ok(None);
+    }
+    if redirects >= 5 {
+        return Err("网页重定向次数过多，无法解析".to_string());
+    }
+    let location = headers
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| "网页重定向地址无效".to_string())?;
+    reject_userinfo(location)?;
+    let target = current
+        .join(location)
+        .map_err(|_| "网页重定向地址无效".to_string())?;
+    validate_url(&target)?;
+    Ok(Some(target))
+}
+
+fn validate_content_type(headers: &reqwest::header::HeaderMap) -> Result<(), String> {
+    let content_type = headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| "该链接不是网页（缺少有效的 Content-Type）".to_string())?;
+    let media_type = content_type.split(';').next().unwrap_or_default().trim();
+    if media_type.eq_ignore_ascii_case("text/html")
+        || media_type.eq_ignore_ascii_case("application/xhtml+xml")
+    {
+        Ok(())
+    } else {
+        Err("该链接不是网页（不是 HTML 内容）".to_string())
+    }
 }
 
 fn request_error(error: reqwest::Error) -> String {
@@ -253,6 +408,116 @@ fn decode_entity(entity: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_credentials_and_non_public_url_addresses() {
+        for raw in [
+            "http://user:pass@example.com/",
+            "http://127.0.0.1/",
+            "http://169.254.169.254/",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://[fd00::1]/",
+            "http://2130706433/",
+            "http://0x7f000001/",
+            "http://user@example.com/",
+            "http://@example.com/",
+            "https://example.com@127.0.0.1/",
+            "ftp://example.com/",
+        ] {
+            assert!(parse_validated_url(raw).is_err(), "accepted {raw}");
+        }
+        assert!(validate_url(&Url::parse("https://example.com/").unwrap()).is_ok());
+    }
+
+    #[test]
+    fn rejects_private_dns_answers_and_mapped_ipv4() {
+        for raw in [
+            "10.0.0.1:443",
+            "172.16.0.1:443",
+            "192.168.1.1:443",
+            "[::ffff:10.0.0.1]:443",
+        ] {
+            let address: SocketAddr = raw.parse().expect("test address must parse");
+            assert!(
+                validate_resolved_addrs(&[address]).is_err(),
+                "accepted {raw}"
+            );
+        }
+        let public: SocketAddr = "203.0.114.1:443".parse().unwrap();
+        let private: SocketAddr = "192.168.1.2:443".parse().unwrap();
+        assert!(validate_resolved_addrs(&[public, private]).is_err());
+        assert!(validate_resolved_addrs(&[]).is_err());
+    }
+
+    #[test]
+    fn classifies_special_use_and_public_ip_ranges() {
+        for raw in [
+            "0.1.2.3",
+            "100.64.0.1",
+            "192.0.2.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::127.0.0.1",
+            "64:ff9b::a00:1",
+            "fe80::1",
+            "ff02::1",
+            "2001:db8::1",
+            "2001::1",
+            "2002:7f00:1::",
+            "3fff::1",
+        ] {
+            assert!(!is_public_ip(raw.parse().unwrap()), "accepted {raw}");
+        }
+        for raw in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "2606:4700:4700::1111",
+            "::ffff:8.8.8.8",
+        ] {
+            assert!(is_public_ip(raw.parse().unwrap()), "rejected {raw}");
+        }
+    }
+
+    #[test]
+    fn validates_every_redirect_and_caps_hops() {
+        let start = Url::parse("https://example.com/start").unwrap();
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::LOCATION,
+            "http://127.0.0.1/".parse().unwrap(),
+        );
+        assert!(redirect_target(&start, reqwest::StatusCode::FOUND, &headers, 0).is_err());
+        headers.insert(reqwest::header::LOCATION, "/next".parse().unwrap());
+        assert!(redirect_target(&start, reqwest::StatusCode::FOUND, &headers, 5).is_err());
+        assert_eq!(
+            redirect_target(&start, reqwest::StatusCode::FOUND, &headers, 0).unwrap(),
+            Some(Url::parse("https://example.com/next").unwrap())
+        );
+    }
+
+    #[test]
+    fn accepts_only_html_and_xhtml_content_types() {
+        for value in [
+            "text/html",
+            "TEXT/HTML; charset=utf-8",
+            "application/xhtml+xml",
+        ] {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(reqwest::header::CONTENT_TYPE, value.parse().unwrap());
+            assert!(validate_content_type(&headers).is_ok(), "rejected {value}");
+        }
+        for value in ["application/xml", "text/plain", "application/not-html"] {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(reqwest::header::CONTENT_TYPE, value.parse().unwrap());
+            assert!(validate_content_type(&headers).is_err(), "accepted {value}");
+        }
+        assert!(validate_content_type(&reqwest::header::HeaderMap::new()).is_err());
+    }
 
     #[test]
     fn parses_open_graph_title_description_and_entities() {
