@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     },
 };
 
-// NSH 0.10.1 opens its built-in updater outside the TSX window registry.
+// NSH 0.11.0 opens its built-in updater outside the TSX window registry.
 const UPDATER_TITLE: &str = "Software Update";
 
 fn is_updater(process: u32, current_process: u32, title: &str) -> bool {

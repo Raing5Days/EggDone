@@ -6,7 +6,7 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 
 ## 当前发布
 
-当前公开稳定版本是 [EggDone NSH 1.0.13](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.13)，基于 NSH 0.10.1。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
+当前公开稳定版本是 [EggDone NSH 1.0.14](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.14)，基于 NSH 0.11.0。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
 
 本版本已通过 `pnpm release:check`，其中 NSH 测试为 `118/118`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
 
@@ -46,7 +46,7 @@ gh issue view $issueNumber --repo Raing5Days/EggDone --comments
 
 ## 开发
 
-需要 Node.js 20+、pnpm 10+ 和 Rust stable。Windows x64 首次运行会自动下载并校验 NSH 0.10.1 与 huacnlee cargo 到 `node_modules/.eggdone-cargo/`；其他平台需自行将对应版本的 `nsh` 和 `cargo` 加入 PATH。
+需要 Node.js 20+、pnpm 10+ 和 Rust stable。Windows x64 首次运行会自动下载并校验 NSH 0.11.0 与 huacnlee cargo 到 `node_modules/.eggdone-cargo/`；其他平台需自行将对应版本的 `nsh` 和 `cargo` 加入 PATH。
 
 ```powershell
 pnpm nsh:dev
@@ -67,7 +67,9 @@ pnpm release:package # 构建 NSH 桌面目录包、安装器、更新归档和�
 
 `pnpm nsh:exe` 仍用于开发期生成单文件 `package/nsh/EggDone.exe`，不作为后续桌面版唯一发行物。首次启动会在 `%LOCALAPPDATA%\com.eggdone.desktop.nsh\images` 缓存图标。请先从托盘退出开发版，以免同时占用快捷键。
 
-`pnpm release:package` 会先执行 `release:check`，再构建 NSH 官方 Windows 目录包、安装器、桌面更新归档和 CLI 工具 ZIP。运行前需要仓库外的 updater 私钥。私钥默认位于 `%LOCALAPPDATA%\EggDone\release-keys\update.secret`，也可通过 `EGGDONE_UPDATE_KEY` 指定。可用 `EGGDONE_RELEASE_NOTES` 提供本次发布说明。安装器 EXE 需要 Inno Setup 6 的 `ISCC.exe`。若未安装，脚本会输出完整桌面 ZIP、updater 归档和 CLI ZIP，并跳过安装器 EXE。输出包括：
+`pnpm release:package` 在 `release:check` 前先比较版本。请先同步标签（`git fetch --tags`）：基线取本地版本号最高的稳定标签 `nsh-X.Y.Z` 中的 `nsh/nsh.json`，不含预发布标签。无 `.git` 的导出目录必须通过 `EGGDONE_RELEASE_BASE` 指向从上一稳定标签导出的同一文件（UTF-8）。`package.json` 与 `nsh/nsh.json` 的版本须相同且高于基线，`build` 须为递增的正安全整数。缺少有效基线或未递增会直接停止，不自动改版本。重打未发布候选仍与上一稳定版比较；仅重试上传时复用已验证的产物。
+
+预检通过后，脚本执行 `release:check`，再构建 NSH 官方 Windows 目录包、安装器、桌面更新归档和 CLI 工具 ZIP。运行前需要仓库外的 updater 私钥。私钥默认位于 `%LOCALAPPDATA%\EggDone\release-keys\update.secret`，也可通过 `EGGDONE_UPDATE_KEY` 指定。可用 `EGGDONE_RELEASE_NOTES` 提供本次发布说明。安装器 EXE 需要 Inno Setup 6 的 `ISCC.exe`。若未安装，脚本会输出完整桌面 ZIP、updater 归档和 CLI ZIP，并跳过安装器 EXE。输出包括：
 
 ```text
 package/EggDone-<版本>-windows-x64/
@@ -89,9 +91,13 @@ package/latest.json.sig
 
 安装器会显示目标目录页，首次安装可以选择路径。升级时会预填现有安装目录，用户仍可调整。NSH updater 会在应用现有目录中更新。请使用独立的应用目录，例如 `D:\EggDone\App`，避免把源码仓库、备份或其他个人文件放在安装目录内，更新时该目录的应用内容会被替换。目录 ZIP 可自行解压运行。
 
+签名生成后，脚本用 `nsh/nsh.json` 中受信任的 Ed25519 公钥验签，再核对应用 ID、版本、`windows-x86_64` 固定下载 URL、归档字节数和 SHA-256。NSH 0.11.0 的签名输入是 ASCII `nsh-updater-manifest`、一个 NUL 字节及 `latest.json` 原始字节（升级已验证兼容）；升级 NSH 时需复核协议。验证失败时脚本返回非零，保留临时文件并打印复验命令，不复制正式产物。
+
+在对应版本的源码根目录运行 `node scripts/release-package.mjs --verify <清单目录> [更新归档路径]` 可离线复验，无需私钥或重编。默认读取同目录下的 `latest.json`、`latest.json.sig` 和 `EggDone-<版本>-windows-x86_64.zip`。例如本地打包后运行 `node scripts/release-package.mjs --verify package`。离线测试使用 `node --test scripts/release-checks.test.mjs`。
+
 `release:package` 完成本地打包后，仍需发布 GitHub Release 才能提供在线更新。先创建 `nsh-<版本>` 草稿 Release，将 `latest.json`、`latest.json.sig`、桌面更新归档、桌面 ZIP 和 CLI ZIP 分别上传为顶层附件，安装器生成后也一并上传。核对附件齐全后再公开发布，并将该稳定版本设为 GitHub Latest。
 
-应用从 `https://github.com/Raing5Days/EggDone/releases/latest/download/latest.json` 及同目录的签名读取更新信息，清单内的归档 URL 固定指向 `releases/download/nsh-<版本>/`。发布后需验证清单和签名返回 HTTP 200，并下载归档核对大小与 SHA-256。只有本地清单或 ZIP 内含有清单时，线上更新入口仍不可用。
+应用从 `https://github.com/Raing5Days/EggDone/releases/latest/download/latest.json` 及同目录的签名读取更新信息，清单内的归档 URL 固定指向 `releases/download/nsh-<版本>/`。发布后需验证清单和签名返回 HTTP 200，并把这两个文件和清单指定的更新归档下载到独立目录，对该目录执行同一 `--verify` 命令。只有本地清单或 ZIP 内含有清单时，线上更新入口仍不可用。
 
 设置页检查更新时，按钮显示“正在检查…”并禁用，离开设置后再进入也保留该状态。Windows 上已有官方更新窗口时，再次点击会尝试聚焦该窗口，下载和安装继续在原窗口进行。
 

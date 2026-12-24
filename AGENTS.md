@@ -63,7 +63,9 @@ MVP 核心链路必须保持可用：
 
 ## 开发与验证
 
-需要 Node.js 20+、pnpm 10+、Rust stable。Windows x64 首次执行 `pnpm nsh:dev` 时，脚本会校验并下载 NSH 0.10.1 与 huacnlee cargo 到 `node_modules/.eggdone-cargo/`；不需要 WebView2。
+长构建、测试和发布只由一个执行实例推进。保留任务句柄和日志，优先长等待原任务；等待超时不表示任务失败。只在取得新结果、发现阻塞、需要决策或用户询问时汇报；同一状态不换说法重复发送。用户催进度时，直接说明已完成项、实际耗时步骤和下一步。仅在确认失败、进程失联或有停滞证据时定向排查；重试前核对已有结果和在途操作，只续跑未完成的步骤。不得为赶进度跳过验签、备份或发布后核验。
+
+需要 Node.js 20+、pnpm 10+、Rust stable。Windows x64 首次执行 `pnpm nsh:dev` 时，脚本会校验并下载 NSH 0.11.0 与 huacnlee cargo 到 `node_modules/.eggdone-cargo/`；不需要 WebView2。
 
 从仓库根目录执行：
 

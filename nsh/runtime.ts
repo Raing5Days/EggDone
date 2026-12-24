@@ -10,6 +10,36 @@ export const locateRequest = signal<{ id: number } | null>(null);
 export const clock = signal(Date.now());
 export const runtimeError = signal("");
 
+function sameTodos(previous: Todo[], next: Todo[]) {
+  if (previous.length !== next.length) return false;
+  for (let i = 0; i < previous.length; i++) {
+    const a = previous[i], b = next[i];
+    if (a.id !== b.id || a.uuid !== b.uuid || a.title !== b.title || a.note !== b.note ||
+      a.group_uuid !== b.group_uuid || a.completed !== b.completed || a.pinned !== b.pinned ||
+      a.priority !== b.priority || a.sort_order !== b.sort_order || a.created_at !== b.created_at ||
+      a.updated_at !== b.updated_at || a.completed_at !== b.completed_at || a.deleted_at !== b.deleted_at ||
+      a.archived_at !== b.archived_at || a.due_date !== b.due_date || a.due_at !== b.due_at ||
+      a.reminder_at !== b.reminder_at || a.repeat_rule !== b.repeat_rule ||
+      a.repeat_next_due_date !== b.repeat_next_due_date || a.repeat_series_uuid !== b.repeat_series_uuid) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameGroups(previous: TodoGroup[], next: TodoGroup[]) {
+  if (previous.length !== next.length) return false;
+  for (let i = 0; i < previous.length; i++) {
+    const a = previous[i], b = next[i];
+    if (a.id !== b.id || a.uuid !== b.uuid || a.name !== b.name || a.color !== b.color ||
+      a.sort_order !== b.sort_order || a.created_at !== b.created_at || a.updated_at !== b.updated_at ||
+      a.deleted_at !== b.deleted_at) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function sameMemos(previous: Memo[], next: Memo[]) {
   if (previous.length !== next.length) return false;
   for (let i = 0; i < previous.length; i++) {
@@ -30,13 +60,12 @@ export function refreshTasks(notify = false) {
     return;
   }
   runtimeError.set("");
-  const different = JSON.stringify(allTodos()) !== JSON.stringify(tasks) || JSON.stringify(allGroups()) !== JSON.stringify(groups);
-  if (different) {
-    allGroups.set(groups);
-    allTodos.set(tasks);
-  }
+  const todosChanged = !sameTodos(allTodos(), tasks);
+  const groupsChanged = !sameGroups(allGroups(), groups);
+  if (groupsChanged) allGroups.set(groups);
+  if (todosChanged) allTodos.set(tasks);
   if (!sameMemos(allMemos(), memos)) allMemos.set(memos);
-  if (notify && different) changed();
+  if (notify && (todosChanged || groupsChanged)) changed();
 }
 
 export function startRuntime() {

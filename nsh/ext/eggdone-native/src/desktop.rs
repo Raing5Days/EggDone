@@ -7,6 +7,35 @@ mod reminders;
 mod startup;
 #[cfg(windows)]
 mod updater;
+#[cfg(windows)]
+mod window_mode;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum WindowModeKind {
+    Popup,
+    Pinned,
+    Widget,
+}
+
+impl WindowModeKind {
+    #[cfg(windows)]
+    fn to_native(self) -> window_mode::WindowModeKind {
+        match self {
+            Self::Popup => window_mode::WindowModeKind::Popup,
+            Self::Pinned => window_mode::WindowModeKind::Pinned,
+            Self::Widget => window_mode::WindowModeKind::Widget,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Popup => "popup",
+            Self::Pinned => "pinned",
+            Self::Widget => "widget",
+        }
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -18,6 +47,10 @@ enum Request {
     SetStartup {
         #[cfg_attr(not(windows), allow(dead_code))]
         enabled: bool,
+    },
+    WindowMode,
+    SetWindowMode {
+        mode: WindowModeKind,
     },
 }
 
@@ -31,6 +64,8 @@ pub fn run(request: &str) -> Result<String, String> {
             Request::FocusUpdate => Ok(json!({"open": updater::focus_existing()}).to_string()),
             Request::Startup => startup::configure(None),
             Request::SetStartup { enabled } => startup::configure(Some(enabled)),
+            Request::WindowMode => Ok(window_mode::capability()),
+            Request::SetWindowMode { mode } => window_mode::apply_mode(mode.to_native()),
         };
     }
     Ok(match request {
@@ -38,6 +73,10 @@ pub fn run(request: &str) -> Result<String, String> {
         Request::FocusUpdate => json!({"open": false}),
         Request::Startup | Request::SetStartup { .. } => {
             json!({"supported": false, "enabled": false})
+        }
+        Request::WindowMode => json!({"supported": false, "widgetSupported": false}),
+        Request::SetWindowMode { mode } => {
+            json!({"supported": false, "widgetSupported": false, "mode": mode.as_str(), "applied": false})
         }
     }
     .to_string())
@@ -55,4 +94,14 @@ fn isolated_requests_do_not_register_or_send() {
         assert_eq!(response, json!({"supported":false,"enabled":false}));
     }
     assert!(run(r#"{"op":"setStartup"}"#).is_err());
+    let mode_cap: serde_json::Value =
+        serde_json::from_str(&run(r#"{"op":"windowMode"}"#).unwrap()).unwrap();
+    assert_eq!(mode_cap, json!({"supported":false,"widgetSupported":false}));
+    let applied: serde_json::Value =
+        serde_json::from_str(&run(r#"{"op":"setWindowMode","mode":"widget"}"#).unwrap()).unwrap();
+    assert_eq!(
+        applied,
+        json!({"supported":false,"widgetSupported":false,"mode":"widget","applied":false})
+    );
+    assert!(run(r#"{"op":"setWindowMode","mode":"invalid"}"#).is_err());
 }

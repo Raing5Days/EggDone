@@ -5,7 +5,20 @@ import { cancelShortcutCapture, startShortcut } from "./Shortcut";
 import icon from "./tray.png";
 import { Panel } from "./Panel";
 import { allTodos, clock, locateRequest, startRuntime } from "./runtime";
-import { loadBounds, minimumSize, panelBounds, saveBounds, trayAnchor, trayTodoId } from "./WindowSettings";
+import {
+  applyNativeWindowMode,
+  autoHideOnBlur,
+  loadBounds,
+  loadWindowMode,
+  minimumSize,
+  panelBounds,
+  saveBounds,
+  trayAnchor,
+  trayTodoId,
+  windowLevelFor,
+  windowMode,
+  windowWorkspacesFor,
+} from "./WindowSettings";
 import { color, themeReady } from "./theme";
 
 function localDate(date: Date) {
@@ -28,12 +41,12 @@ function about() {
 // show/hide cycles, so the motion stays on translation alone.
 const enterMotion: MotionSpec = {
   keyframes: { translateY: [6, 0] },
-  duration: 190,
+  duration: 130,
   easing: [0.16, 1, 0.3, 1],
 };
 const exitMotion: MotionSpec = {
   keyframes: { translateY: [0, 4] },
-  duration: 130,
+  duration: 85,
   easing: [0.4, 0, 1, 1],
 };
 
@@ -57,7 +70,7 @@ function App() {
   cleanup(startRuntime());
   const opened = signal(false);
   const ready = signal(false);
-  void Promise.all([loadBounds(), themeReady]).then(() => ready.set(true));
+  void Promise.all([loadBounds(), loadWindowMode(), themeReady]).then(() => ready.set(true));
   const initial = computed(panelBounds);
   const addRequest = signal(0);
   const todayRequest = signal(0);
@@ -95,8 +108,13 @@ function App() {
     const animate = dismissing || !panel.state()?.visible;
     hideToken++;
     dismissing = false;
+    const current = panel.state()?.bounds;
     const { origin, size } = panelBounds();
-    if (origin !== "center") panel.setBounds({ origin, size });
+    if (origin !== "center" && (!current ||
+        Math.abs(current.origin.x - origin.x) >= 1 || Math.abs(current.origin.y - origin.y) >= 1 ||
+        Math.abs(current.size.width - size.width) >= 1 || Math.abs(current.size.height - size.height) >= 1)) {
+      panel.setBounds({ origin, size });
+    }
     panel.focus();
     if (animate) void motion.play(enterMotion);
   };
@@ -112,6 +130,20 @@ function App() {
   };
   cleanup(startShortcut(toggle));
   cleanup(Application.on("reopen", show));
+  let lastAppliedMode: ReturnType<typeof windowMode> | undefined;
+  effect(() => {
+    const mode = windowMode();
+    const panel = Window.get("main");
+    if (!panel) {
+      lastAppliedMode = undefined;
+      return;
+    }
+    if (lastAppliedMode === mode) return;
+    const previous = lastAppliedMode;
+    lastAppliedMode = mode;
+    panel.set({ level: windowLevelFor(mode), workspaces: windowWorkspacesFor(mode) });
+    if (mode === "widget" || previous === "widget") applyNativeWindowMode(mode);
+  });
   effect(() => {
     if (locateRequest()) untracked(show);
   });
@@ -146,7 +178,8 @@ function App() {
   cleanup(() => { clearTimeout(blurTimer); Tray.set(null); });
   return (
     <Window id="main" open={ready() && opened()} title="EggDone" kind="panel" frame="none"
-      defaultSize={initial().size} defaultPosition={initial().origin} level="floating" taskbar={false}
+      defaultSize={initial().size} defaultPosition={initial().origin}
+      level={windowLevelFor(windowMode())} workspaces={windowWorkspacesFor(windowMode())} taskbar={false}
       movable resizable minSize={minimumSize} maximizable={false} onBoundsChange={({ bounds }) => saveBounds(bounds)}
       closeOnPress={false} onClosePress={hide}
       onOpenChange={({ open }) => opened.set(open)}
@@ -157,9 +190,14 @@ function App() {
           if (dismissing) show();
           return;
         }
-        if (!pickingFile()) blurTimer = setTimeout(() => {
-          if (!Window.get("main")?.state()?.focused) hide();
-        }, 180);
+        const mode = windowMode();
+        if (mode === "widget") {
+          applyNativeWindowMode("widget");
+          return;
+        }
+        if (autoHideOnBlur(mode) && !pickingFile()) blurTimer = setTimeout(() => {
+          if (autoHideOnBlur(windowMode()) && !Window.get("main")?.state()?.focused) hide();
+        }, 120);
       }}>
       {() => <View style={{ flex: 1, backgroundColor: color("background") }}>
         <View style={{ flex: 1, transform: motion.transform }}>

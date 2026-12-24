@@ -13,21 +13,33 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import {
+  readReleaseBase, releaseBaseUrl, updateArchiveName, validateReleaseVersion, verifyUpdate,
+} from './release-checks.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-process.chdir(root);
+const packageMeta = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const nshMeta = JSON.parse(readFileSync(join(root, 'nsh/nsh.json'), 'utf8'));
+const version = packageMeta.version;
+
+// Resolve verification paths from the caller, without Git, build tools or the signing key.
+if (process.argv.length > 2) {
+  const [mode, dir, zip, ...extra] = process.argv.slice(2);
+  if (mode !== '--verify' || !dir || extra.length) {
+    throw new Error('用法：node scripts/release-package.mjs --verify <清单目录> [更新归档路径]');
+  }
+  if (version !== nshMeta.version) throw new Error('package.json 与 nsh/nsh.json 版本不一致');
+  verifyUpdate(nshMeta, dir, zip);
+  console.log(`EggDone ${version} 更新清单签名、应用 ID、版本、URL、大小和 SHA-256 验证通过。`);
+  process.exit(0);
+}
 
 if (process.platform !== 'win32' || process.arch !== 'x64') {
   throw new Error('EggDone 发布包当前只支持 Windows x64');
 }
 
-const packageMeta = JSON.parse(readFileSync('package.json', 'utf8'));
-const nshMeta = JSON.parse(readFileSync('nsh/nsh.json', 'utf8'));
-if (packageMeta.version !== nshMeta.version) {
-  throw new Error(`package.json 与 nsh/nsh.json 版本不一致：${packageMeta.version} / ${nshMeta.version}`);
-}
-
-const version = packageMeta.version;
+process.chdir(root);
+validateReleaseVersion({ ...nshMeta, packageVersion: version }, readReleaseBase(root));
 const releaseName = `EggDone-${version}-windows-x64`;
 const defaultPackageDir = resolve('package');
 const output = resolve(process.env.EGGDONE_RELEASE_OUT_DIR || join(defaultPackageDir, releaseName));
@@ -35,7 +47,7 @@ const archive = resolve(process.env.EGGDONE_RELEASE_ARCHIVE || join(defaultPacka
 const cliName = `EggDone-CLI-${version}-windows-x64`;
 const cliOutput = resolve(process.env.EGGDONE_RELEASE_CLI_OUT_DIR || join(defaultPackageDir, cliName));
 const cliArchive = resolve(process.env.EGGDONE_RELEASE_CLI_ARCHIVE || join(defaultPackageDir, `${cliName}.zip`));
-const desktopArchive = resolve(process.env.EGGDONE_RELEASE_DESKTOP_ARCHIVE || join(defaultPackageDir, `EggDone-${version}-windows-x86_64.zip`));
+const desktopArchive = resolve(process.env.EGGDONE_RELEASE_DESKTOP_ARCHIVE || join(defaultPackageDir, updateArchiveName(version)));
 const installer = resolve(process.env.EGGDONE_RELEASE_INSTALLER || join(defaultPackageDir, `EggDone-${version}-windows-x64-setup.exe`));
 const key = resolve(process.env.EGGDONE_UPDATE_KEY || join(process.env.LOCALAPPDATA ?? tmpdir(), 'EggDone', 'release-keys', 'update.secret'));
 const ns = join(root, 'node_modules', '.eggdone-cargo', 'nsh', 'bin', 'nsh.exe');
@@ -61,6 +73,7 @@ const work = mkdtempSync(join(tmpdir(), 'eggdone-release-'));
 const officialOutput = join(work, 'official');
 const manifestOutput = join(work, 'manifest');
 const pnpm = 'pnpm';
+let retainWork = false;
 
 function runPnpm(args, env = process.env) {
   // Windows package managers are .cmd shims and need cmd.exe to launch from Node.
@@ -96,7 +109,7 @@ try {
   const officialZip = join(officialOutput, 'EggDone.zip');
   const installerScript = join(officialOutput, 'EggDone.iss');
   const officialInstaller = join(officialOutput, 'EggDone-setup.exe');
-  const updateArchive = join(officialOutput, `EggDone-${version}-windows-x86_64.zip`);
+  const updateArchive = join(officialOutput, updateArchiveName(version));
   const cli = resolve('eggdone-core/target/release/eggdone-cli.exe');
   for (const path of [officialDir, officialZip, installerScript, updateArchive, cli]) requireFile(path);
 
@@ -110,8 +123,6 @@ try {
   if (iscc) {
     execFileSync(iscc, ['/Q', `/O${officialOutput}`, installerScript], { cwd: root, stdio: 'inherit' });
     requireFile(officialInstaller);
-    mkdirSync(dirname(installer), { recursive: true });
-    copyFileSync(officialInstaller, installer);
   } else {
     console.warn('未找到 Inno Setup 6，跳过安装器 EXE。其余桌面、更新器和 CLI 发行物会继续生成。');
   }
@@ -124,13 +135,26 @@ try {
   }
   requireFile(notes);
   execFileSync(ns, ['update-manifest', updateArchive, '--entry', 'nsh', '--key', key,
-    '--base-url', `https://github.com/Raing5Days/EggDone/releases/download/nsh-${version}`,
+    '--base-url', releaseBaseUrl(version),
     '--notes', notes,
     '--out', manifestOutput], { cwd: root, stdio: 'inherit' });
   const updateManifest = join(manifestOutput, 'latest.json');
   const updateSignature = join(manifestOutput, 'latest.json.sig');
-  requireFile(updateManifest);
-  requireFile(updateSignature);
+  try {
+    requireFile(updateManifest);
+    requireFile(updateSignature);
+    verifyUpdate(nshMeta, manifestOutput, updateArchive);
+  } catch (error) {
+    retainWork = true;
+    console.error(`未交付发布包，临时文件保留在 ${work}。复验命令：`);
+    console.error(`node scripts/release-package.mjs --verify "${manifestOutput}" "${updateArchive}"`);
+    throw error;
+  }
+
+  if (iscc) {
+    mkdirSync(dirname(installer), { recursive: true });
+    copyFileSync(officialInstaller, installer);
+  }
 
   mkdirSync(output, { recursive: true });
   cpSync(officialDir, output, { recursive: true });
@@ -168,5 +192,5 @@ try {
   console.log(`本地打包完成。请将清单、签名和所有发行物上传到 nsh-${version} 的草稿 Release，核对附件后发布并设为 Latest。`);
   console.log('发布后请确认 https://github.com/Raing5Days/EggDone/releases/latest/download/latest.json 可访问。');
 } finally {
-  rmSync(work, { recursive: true, force: true });
+  if (!retainWork) rmSync(work, { recursive: true, force: true });
 }

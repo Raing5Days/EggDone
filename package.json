@@ -1,6 +1,6 @@
 {
   "name": "eggdone",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "description": "蛋定 Todo - 基于 NSH 的轻量级托盘 Todo 桌面应用",
   "type": "module",
   "engines": { "node": ">=20" },

@@ -18,21 +18,22 @@ export function menuState() {
   return open;
 }
 
-export function DeleteTask(props: { todo: () => Todo; remove: (t: Todo, scope?: string) => void }) {
+function DeleteButton(props: { todo: () => Todo; onPress?: () => void }) {
+  return <View testID={`delete-${props.todo().id}`} role="button" accessibilityLabel="删除" style={taskIcon}
+    hoverStyle={{ backgroundColor: color("eg-danger-hover") }} onPress={props.onPress}>
+    <Image src={trash} style={{ width: 17, height: 17, tintColor: color("eg-danger-icon") }} />
+  </View>;
+}
+
+function RepeatDeleteTask(props: { todo: () => Todo; remove: (t: Todo, scope?: string) => void }) {
   const open = menuState();
   const button = { alignItems: "center", justifyContent: "center", height: 30, borderRadius: 8, cursor: "pointer" } as const;
   function remove(scope?: string) {
     open.set(false);
     props.remove(props.todo(), scope);
   }
-  function trigger(series: boolean) {
-    return <View testID={`delete-${props.todo().id}`} role="button" accessibilityLabel="删除" style={taskIcon}
-      hoverStyle={{ backgroundColor: color("eg-danger-hover") }} onPress={series ? undefined : () => remove()}>
-      <Image src={trash} style={{ width: 17, height: 17, tintColor: color("eg-danger-icon") }} />
-    </View>;
-  }
-  return props.todo().repeat_series_uuid ? (
-    <Popover open={open()} onOpenChange={e => open.set(e.open)} trigger={trigger(true)} align="end" offset={4} margin={8}
+  return (
+    <Popover open={open()} onOpenChange={e => open.set(e.open)} trigger={<DeleteButton todo={props.todo} />} align="end" offset={4} margin={8}
       popupStyle={{ width: 225, padding: 10, gap: 4, borderRadius: 14, borderWidth: 1, borderColor: color("eg-popup-border"),
         backgroundColor: color("popover"), backdropFilter: "blur(14px)", boxShadow: `0 6px 18px ${color("eg-shadow")}` }}>
       <Text style={{ fontSize: 13, color: color("foreground"), numberOfLines: 2, fontWeight: 700 }}>{`删除「${props.todo().title}」？`}</Text>
@@ -40,5 +41,11 @@ export function DeleteTask(props: { todo: () => Todo; remove: (t: Todo, scope?: 
       <View role="button" testID="delete-series" style={{ ...button, backgroundColor: color("eg-danger-hover") }} onPress={() => remove("series")}><Text style={{ color: color("destructive"), fontSize: 13 }}>删除整个系列（不可撤销）</Text></View>
       <View role="button" testID="delete-cancel" style={button} onPress={() => open.set(false)}><Text style={{ color: color("muted-foreground"), fontSize: 13 }}>取消</Text></View>
     </Popover>
-  ) : trigger(false);
+  );
+}
+
+export function DeleteTask(props: { todo: () => Todo; remove: (t: Todo, scope?: string) => void }) {
+  return props.todo().repeat_series_uuid
+    ? <RepeatDeleteTask todo={props.todo} remove={props.remove} />
+    : <DeleteButton todo={props.todo} onPress={() => props.remove(props.todo())} />;
 }

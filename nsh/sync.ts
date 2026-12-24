@@ -138,8 +138,12 @@ export function watchFocus() {
   const panel = currentWindow();
   effect(() => {
     if (!panel.state()?.focused) return;
-    untracked(checkRemote);
+    // Defer the remote check past panel entrance animation so show() stays responsive.
+    const initial = setTimeout(() => untracked(checkRemote), 300);
     const poll = setInterval(checkRemote, 60_000);
-    cleanup(() => clearInterval(poll));
+    cleanup(() => {
+      clearTimeout(initial);
+      clearInterval(poll);
+    });
   });
 }

@@ -1,16 +1,17 @@
 import { color } from "./theme";
-import { computed, effect, openUrl, signal, Text, View } from "nsh";
+import { computed, linkedSignal, openUrl, Text, View } from "nsh";
 import { fontScale } from "./Settings";
 import { noteParts } from "./noteLinks";
 
 export function TaskNote(props: { id: number; source: string; selecting: boolean; edit: () => void }) {
   const parts = computed(() => noteParts(props.source));
-  const expanded = signal(false);
-  const failed = signal(false);
-  effect(() => {
-    props.source;
-    failed.set(false);
-    expanded.set(false);
+  const expanded = linkedSignal(() => {
+    void props.source;
+    return false;
+  });
+  const failed = linkedSignal(() => {
+    void props.source;
+    return false;
   });
   const long = computed(() => {
     const text = parts().map(p => p.text).join("");

@@ -3,6 +3,7 @@ import { noteParts } from "./noteLinks";
 import { dataUrl, fitImage, hostOf, imageSize, memoPreview, normalizeWebUrl, parseMemoDocument } from "./MemoContent";
 import { DRAG_WATCHDOG_MS } from "./dragSession";
 import { palettes } from "./themes";
+import { autoHideOnBlur, supportsWidgetMode, windowLevelFor, windowWorkspacesFor } from "./WindowSettings";
 import { Todos } from "eggdone-native";
 import type { Memo } from "./types";
 
@@ -1110,4 +1111,84 @@ test("theme changes keep memo selection, undo and autosave session", async () =>
   expect(app.texts().join("|")).toContain("第一段 abY 继续输入");
   await app.press("label:收起笔记");
   expect(app.texts().join("|")).toContain("第一段 abY 继续输入");
+});
+
+test("window display mode helpers map levels, workspaces and blur behavior", () => {
+  expect(windowLevelFor("popup", "windows")).toBe("floating");
+  expect(windowLevelFor("pinned", "windows")).toBe("floating");
+  expect(windowLevelFor("widget", "windows")).toBe("desktopIcon");
+  expect(windowLevelFor("widget", "web")).toBe("floating");
+  expect(windowWorkspacesFor("popup", "windows")).toBe("current");
+  expect(windowWorkspacesFor("pinned", "windows")).toBe("current");
+  expect(windowWorkspacesFor("widget", "windows")).toBe("all");
+  expect(windowWorkspacesFor("widget", "linux")).toBe("current");
+  expect(autoHideOnBlur("popup")).toBe(true);
+  expect(autoHideOnBlur("pinned")).toBe(false);
+  expect(autoHideOnBlur("widget")).toBe(false);
+  expect(supportsWidgetMode("windows")).toBe(true);
+  expect(supportsWidgetMode("macos")).toBe(true);
+  expect(supportsWidgetMode("linux")).toBe(false);
+  expect(supportsWidgetMode("web")).toBe(false);
+});
+
+test("window display mode persists and preserves bounds and task draft", async () => {
+  const bounds = { origin: { x: 48, y: 72 }, size: { width: 420, height: 540 } };
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1024,
+    height: 768,
+    storage: { panelBounds: JSON.stringify(bounds), windowMode: "pinned" },
+  });
+  await app.reopen();
+  const initialBounds = app.window("main").state()?.bounds;
+  await app.type("todo-input", "切换模式保留草稿");
+  await app.press("settings-open");
+  expect(app.accessibility("window-mode-pinned")?.selected).toBe(true);
+  expect(app.texts().join("|")).toContain("普通应用窗口之上");
+
+  await app.press("window-mode-widget");
+  expect(app.accessibility("window-mode-widget")?.selected).toBe(true);
+  expect(app.texts().join("|")).toContain("Win+D");
+  expect(app.window("main").state()?.bounds).toEqual(initialBounds);
+  expect(app.storage().windowMode).toBe("widget");
+
+  await app.press("window-mode-popup");
+  expect(app.accessibility("window-mode-popup")?.selected).toBe(true);
+  expect(app.texts().join("|")).toContain("失焦");
+  expect(app.window("main").state()?.bounds).toEqual(initialBounds);
+  expect(app.storage().windowMode).toBe("popup");
+
+  await app.press("settings-back");
+  expect(app.value("todo-input")).toBe("切换模式保留草稿");
+  app.dispose();
+
+  const reopened = await open("./App.tsx", {
+    platform: "windows",
+    width: 1024,
+    height: 768,
+    storage: { panelBounds: JSON.stringify(bounds), windowMode: "widget" },
+  });
+  await reopened.reopen();
+  await reopened.press("settings-open");
+  expect(reopened.accessibility("window-mode-widget")?.selected).toBe(true);
+  reopened.dispose();
+
+  const invalid = await open("./App.tsx", {
+    platform: "windows",
+    width: 1024,
+    height: 768,
+    storage: { panelBounds: JSON.stringify(bounds), windowMode: "broken" },
+  });
+  await invalid.reopen();
+  await invalid.press("settings-open");
+  expect(invalid.accessibility("window-mode-popup")?.selected).toBe(true);
+  expect(invalid.texts().join("|")).toContain("无效");
+});
+
+test("unsupported platform hides desktop widget window mode", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "web", width: 420, height: 760 });
+  await app.press("settings-open");
+  expect(app.accessibility("window-mode-widget")).toBeNull();
+  expect(app.accessibility("window-mode-pinned")).not.toBeNull();
+  expect(app.texts().join("|")).toContain("暂不支持桌面小组件");
 });
