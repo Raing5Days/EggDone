@@ -1,8 +1,8 @@
 {
   "name": "EggDone",
   "id": "com.eggdone.desktop.nsh",
-  "version": "1.0.14",
-  "build": 11,
+  "version": "1.0.15",
+  "build": 12,
   "singleInstance": true,
   "appearance": "light",
   "updater": {
