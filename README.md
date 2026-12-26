@@ -20,9 +20,9 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 - 任务备注支持 Markdown 链接点击打开；快捷输入（例如 `! #工作 明天 10:30 提前30分钟提醒 开会`）会预览解析结果
 - 「笔记」视图：与任务共享分组，支持折叠列表、Markdown 编辑、粘贴图片和自动保存。切换笔记、分组或标签页需要收起编辑器时，会先保存草稿；保存失败会保留编辑器并提示重试。网页预览仅接受公网 HTTP(S) 的 HTML 或 XHTML 页面，重定向也遵循此限制
 - 外观：蛋黄、苔绿、雾蓝三种主题，各自支持浅色、深色和跟随系统；偏好保存在本机
-- 设置页：字号、默认筛选、快捷键、窗口行为、JSON 导入导出（仅任务和分组）、SQLite 快照备份（含笔记），以及 AWS S3 / MinIO 任务与分组同步（密钥存入系统凭据库）
+- 设置页：字号、默认筛选、快捷键、窗口行为、JSON 导入导出（仅任务和分组）、SQLite 快照备份（含笔记）
 - 独立 `eggdone-cli`、本地 MCP 服务和可选的 loopback HTTP API，可在托盘进程退出时读写同一数据库。HTTP 服务默认关闭，需显式启动并使用 Bearer token
-- 鸿蒙移动版可通过[华为应用市场](https://appgallery.huawei.com/app/detail?id=com.eggdone.todo&channelId=SHARE&source=appshare)获取，数据可与桌面端通过 S3 / MinIO 同步
+- 鸿蒙移动版可通过[华为应用市场](https://appgallery.huawei.com/app/detail?id=com.eggdone.todo&channelId=SHARE&source=appshare)获取
 
 ## 任务与协作
 
@@ -106,7 +106,7 @@ package/latest.json.sig
 ### 代码结构
 
 - `nsh/`：NSH 应用界面与测试，主入口 `nsh/App.tsx`、`nsh/Panel.tsx`
-- `nsh/ext/eggdone-native/`：NSH 原生扩展（SQLite 任务接口、桌面集成、同步、备份）
+- `nsh/ext/eggdone-native/`：NSH 原生扩展（SQLite 任务接口、桌面集成、导入导出、备份）
 - `eggdone-core/`：界面无关的 Rust 核心和 `eggdone-cli`
 - `scripts/`：NSH 工具链包装、单文件构建、CLI 构建与多发行物打包脚本
 - `docs/NSH_CLI.md`：命令行与 MCP 协议说明

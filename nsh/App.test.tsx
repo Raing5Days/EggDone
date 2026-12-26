@@ -156,7 +156,7 @@ test("create, complete, reopen, delete and restore a task", async () => {
   await reopened.waitFor("1 项");
 });
 
-test("settings expose only available preferences and reject unconfirmed HTTP", async () => {
+test("settings expose only available preferences", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows" });
   await app.press("settings-open");
   expect(app.texts()).toContain("应用更新");
@@ -164,7 +164,7 @@ test("settings expose only available preferences and reject unconfirmed HTTP", a
   expect(app.texts()).toContain("字号");
   expect(app.texts()).toContain("默认筛选");
   expect(app.texts()).toContain("今天");
-  expect(/专注|便签|附件|四象限/.test(app.texts().join(""))).toBe(false);
+  expect(/专注|便签|附件|四象限|云同步|AWS S3|MinIO/.test(app.texts().join(""))).toBe(false);
   expect(app.texts()).toContain("显示 / 隐藏面板快捷键");
   await app.waitUntil(() => !app.texts().includes("正在注册快捷键…"));
   expect(app.texts()).toContain("Ctrl + Shift + E");
@@ -207,17 +207,6 @@ test("settings expose only available preferences and reject unconfirmed HTTP", a
   await app.press("font-1");
   await app.press("default-active");
   await app.press("default-all");
-  await app.waitUntil(() => app.texts().includes("请先填写并保存同步配置"));
-  await app.scroll("settings-scroll", 140);
-  await app.type("sync-bucket", "eggdone-test");
-  await app.scroll("settings-scroll", 600);
-  await app.press("sync-save");
-  await app.waitFor("同步配置已保存");
-  await app.scroll("settings-scroll", -600);
-  await app.type("sync-endpoint", "http://127.0.0.1:9000");
-  await app.scroll("settings-scroll", 600);
-  await app.press("sync-save");
-  expect(app.texts().join("").includes("请确认允许 HTTP")).toBe(true);
   await app.press("settings-back");
   await app.waitFor("todo-input");
 });
