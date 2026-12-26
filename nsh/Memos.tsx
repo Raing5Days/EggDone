@@ -25,6 +25,7 @@ export interface MemosProps {
   empty: () => JSX.Element;
   registerFlushBeforeClose?: (id: number, flush: () => boolean) => () => void;
   editingMemo?: () => Memo | undefined;
+  popout?: (id: number) => void;
 }
 
 function MemoRow(props: MemosProps & { item: () => Memo }) {
@@ -45,7 +46,9 @@ function MemoRow(props: MemosProps & { item: () => Memo }) {
       {isExpanded() ? (
         <MemoEditor memo={props.item} groups={props.groups} dispatchGroup={props.dispatchGroup} narrow={props.narrow}
           save={props.save} move={props.move} pin={props.pin} remove={props.remove}
-          collapse={() => props.setExpanded(null)} registerFlushBeforeClose={props.registerFlushBeforeClose} />
+          collapse={() => props.setExpanded(null)}
+          popout={props.popout ? () => props.popout!(props.item().id) : undefined}
+          registerFlushBeforeClose={props.registerFlushBeforeClose} />
       ) : (
         <View style={{ ...row, gap: 4 }}>
           <View style={{ width: 3, alignSelf: "stretch", marginVertical: 3, borderRadius: 2, backgroundColor: props.item().pinned ? color("eg-focus") : color("eg-pin-line") }} />

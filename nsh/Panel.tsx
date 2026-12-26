@@ -12,6 +12,8 @@ import type { Memo, Todo, TodoGroup } from "./types";
 import { Groups, type GroupCommand } from "./Groups";
 import { Memos } from "./Memos";
 import { memoPreview } from "./MemoContent";
+import { dispatchMemo } from "./memoSession";
+import { memoWorkspaceOpen, openMemoWorkspace } from "./MemoWorkspace";
 import { Settings, fontScale, initialFilter, preferencesReady, rememberFilter } from "./Settings";
 import { allTodos as todos, allGroups as groups, allMemos as memos, clock, locateRequest, runtimeError, refreshTasks } from "./runtime";
 import { trayTodoId } from "./WindowSettings";
@@ -20,14 +22,6 @@ import { quickPreview } from "./QuickAdd";
 import { DRAG_LEAVE_GRACE_MS, DRAG_RELEASE_GRACE_MS, DRAG_WATCHDOG_MS, dragReducer, type DragSession } from "./dragSession";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
-type MemoCommand =
-  | { op: "memos" }
-  | { op: "memo_add"; title: string; content: string; group_uuid: string | null }
-  | { op: "memo_update"; id: number; title: string; content: string }
-  | { op: "memo_delete"; id: number }
-  | { op: "memo_restore"; id: number }
-  | { op: "memo_move"; id: number; group_uuid: string | null }
-  | { op: "memo_pin"; id: number; pinned: boolean };
 
 export type Command =
   | { op: "archive_completed" | "clear_completed" }
@@ -106,10 +100,25 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     return !memoCloseGuard || memoCloseGuard.flush();
   }
   function expandMemo(id: number | null) {
+    if (id !== null && memoWorkspaceOpen()) {
+      openMemoWorkspace(id);
+      return true;
+    }
     if (expandedMemo() === id) return true;
     if (!flushMemo()) return false;
     expandedMemo.set(id);
     return true;
+  }
+  function popoutMemo(id: number) {
+    if (!flushMemo()) return;
+    expandedMemo.set(null);
+    openMemoWorkspace(id);
+  }
+  function openWorkspaceFromTab() {
+    const active = expandedMemo();
+    if (!flushMemo()) return;
+    expandedMemo.set(null);
+    openMemoWorkspace(active ?? undefined);
   }
   const error = runtimeError;
   const preview = quickPreview(draft, groups);
@@ -321,21 +330,7 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     return true;
   }
 
-  function memoDispatch(command: MemoCommand): Memo[] | null {
-    try {
-      const parsed: unknown = JSON.parse(Todos.dispatch(JSON.stringify(command)));
-      if (Array.isArray(parsed)) {
-        error.set("");
-        memos.set(parsed as Memo[]);
-        return parsed as Memo[];
-      }
-      const message = parsed && typeof parsed === "object" && "error" in parsed ? String((parsed as { error?: unknown }).error ?? "") : "";
-      error.set(message || "操作失败，请重试");
-    } catch {
-      error.set("无法读取数据，请重试");
-    }
-    return null;
-  }
+  const memoDispatch = dispatchMemo;
 
   const reload = () => refreshTasks();
   // A window losing focus or the app leaving active cancels any live drag. Scheduling the
@@ -536,7 +531,12 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     literal.set(false);
     let newest: Memo | null = null;
     for (const item of result) if (!newest || item.id > newest.id) newest = item;
-    expandedMemo.set(newest ? newest.id : null);
+    if (memoWorkspaceOpen()) {
+      expandedMemo.set(null);
+      if (newest) openMemoWorkspace(newest.id);
+    } else {
+      expandedMemo.set(newest ? newest.id : null);
+    }
   }
 
   function saveMemo(id: number, title: string, content: string) {
@@ -699,11 +699,19 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
               ) : <View style={row}>{tab("all", "全部")}{tab("active", "待办")}{tab("today", "今天")}{tab("done", "已完成")}{tab("notes", "笔记")}</View>}
               <View style={{ flex: 1 }} />
               <Text testID="result-count" style={{ fontSize: 12 * fontScale(), color: color("muted-foreground") }}>{selection() ? `已选 ${selection()?.length}` : filter() === "notes" ? `${visibleMemos().length} 篇` : `${visible().length} 项`}</Text>
-              {filter() !== "notes" && <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { if (ids && protectDraft()) return; selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />}
+              {filter() === "notes" ? (
+                <View testID="memo-workspace-open" role="button" accessibilityLabel="打开独立笔记窗口" onPress={openWorkspaceFromTab}
+                  style={{ ...action, height: 26, paddingHorizontal: 8, backgroundColor: color("secondary") }}
+                  hoverStyle={{ backgroundColor: color("eg-button-hover") }}>
+                  <Text style={{ fontSize: 12 * fontScale(), color: color("foreground") }}>独立窗口</Text>
+                </View>
+              ) : (
+                <Batch visible={visible} groups={groups} selection={selection} setSelection={ids => { if (ids && protectDraft()) return; selection.set(ids); if (ids) editing.set(null); }} dispatch={dispatch} totalDone={done} />
+              )}
             </View>
             {filter() === "notes" ? (
               <Memos memos={visibleMemos} groups={groups} dispatchGroup={dispatchGroup} expanded={expandedMemo}
-                setExpanded={expandMemo} registerFlushBeforeClose={registerMemoFlush} editingMemo={editingMemo} narrow={narrow} save={saveMemo} move={moveMemo} pin={pinMemo} remove={removeMemo}
+                setExpanded={expandMemo} popout={popoutMemo} registerFlushBeforeClose={registerMemoFlush} editingMemo={editingMemo} narrow={narrow} save={saveMemo} move={moveMemo} pin={pinMemo} remove={removeMemo}
                 empty={() => (
                   <View testID="memo-empty" style={{ flex: 1, ...center, gap: 10, paddingBottom: 32 }}>
                     <Egg />

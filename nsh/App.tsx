@@ -4,6 +4,7 @@ import { Application, Tray, Window } from "nsh/desktop";
 import { cancelShortcutCapture, startShortcut } from "./Shortcut";
 import icon from "./tray.png";
 import { Panel } from "./Panel";
+import { loadNotesWindowBounds, NotesWorkspaceWindow } from "./MemoWorkspace";
 import { allTodos, clock, locateRequest, startRuntime } from "./runtime";
 import {
   applyNativeWindowMode,
@@ -70,7 +71,7 @@ function App() {
   cleanup(startRuntime());
   const opened = signal(false);
   const ready = signal(false);
-  void Promise.all([loadBounds(), loadWindowMode(), themeReady]).then(() => ready.set(true));
+  void Promise.all([loadBounds(), loadNotesWindowBounds(), loadWindowMode(), themeReady]).then(() => ready.set(true));
   const initial = computed(panelBounds);
   const addRequest = signal(0);
   const todayRequest = signal(0);
@@ -177,35 +178,38 @@ function App() {
   });
   cleanup(() => { clearTimeout(blurTimer); Tray.set(null); });
   return (
-    <Window id="main" open={ready() && opened()} title="EggDone" kind="panel" frame="none"
-      defaultSize={initial().size} defaultPosition={initial().origin}
-      level={windowLevelFor(windowMode())} workspaces={windowWorkspacesFor(windowMode())} taskbar={false}
-      movable resizable minSize={minimumSize} maximizable={false} onBoundsChange={({ bounds }) => saveBounds(bounds)}
-      closeOnPress={false} onClosePress={hide}
-      onOpenChange={({ open }) => opened.set(open)}
-      onFocusChange={({ focused }) => {
-        // A tray click can arrive just after blur. Let the click resolve visibility first.
-        clearTimeout(blurTimer);
-        if (focused) {
-          if (dismissing) show();
-          return;
-        }
-        const mode = windowMode();
-        if (mode === "widget") {
-          applyNativeWindowMode("widget");
-          return;
-        }
-        if (autoHideOnBlur(mode) && !pickingFile()) blurTimer = setTimeout(() => {
-          if (autoHideOnBlur(windowMode()) && !Window.get("main")?.state()?.focused) hide();
-        }, 120);
-      }}>
-      {() => <View style={{ flex: 1, backgroundColor: color("background") }}>
-        <View style={{ flex: 1, transform: motion.transform }}>
-          <Panel addRequest={addRequest} todayRequest={todayRequest} />
-          <ResizeHandles />
-        </View>
-      </View>}
-    </Window>
+    <>
+      <Window id="main" open={ready() && opened()} title="EggDone" kind="panel" frame="none"
+        defaultSize={initial().size} defaultPosition={initial().origin}
+        level={windowLevelFor(windowMode())} workspaces={windowWorkspacesFor(windowMode())} taskbar={false}
+        movable resizable minSize={minimumSize} maximizable={false} onBoundsChange={({ bounds }) => saveBounds(bounds)}
+        closeOnPress={false} onClosePress={hide}
+        onOpenChange={({ open }) => opened.set(open)}
+        onFocusChange={({ focused }) => {
+          // A tray click can arrive just after blur. Let the click resolve visibility first.
+          clearTimeout(blurTimer);
+          if (focused) {
+            if (dismissing) show();
+            return;
+          }
+          const mode = windowMode();
+          if (mode === "widget") {
+            applyNativeWindowMode("widget");
+            return;
+          }
+          if (autoHideOnBlur(mode) && !pickingFile()) blurTimer = setTimeout(() => {
+            if (autoHideOnBlur(windowMode()) && !Window.get("main")?.state()?.focused) hide();
+          }, 120);
+        }}>
+        {() => <View style={{ flex: 1, backgroundColor: color("background") }}>
+          <View style={{ flex: 1, transform: motion.transform }}>
+            <Panel addRequest={addRequest} todayRequest={todayRequest} />
+            <ResizeHandles />
+          </View>
+        </View>}
+      </Window>
+      <NotesWorkspaceWindow ready={ready} />
+    </>
   );
 }
 
