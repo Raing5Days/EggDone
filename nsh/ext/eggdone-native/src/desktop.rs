@@ -8,6 +8,8 @@ mod startup;
 #[cfg(windows)]
 mod updater;
 #[cfg(windows)]
+mod window_icon;
+#[cfg(windows)]
 mod window_mode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -52,6 +54,10 @@ enum Request {
     SetWindowMode {
         mode: WindowModeKind,
     },
+    SetWindowIcon {
+        #[cfg_attr(not(windows), allow(dead_code))]
+        title: String,
+    },
 }
 
 pub fn run(request: &str) -> Result<String, String> {
@@ -66,6 +72,7 @@ pub fn run(request: &str) -> Result<String, String> {
             Request::SetStartup { enabled } => startup::configure(Some(enabled)),
             Request::WindowMode => Ok(window_mode::capability()),
             Request::SetWindowMode { mode } => window_mode::apply_mode(mode.to_native()),
+            Request::SetWindowIcon { title } => window_icon::apply_icon(&title),
         };
     }
     Ok(match request {
@@ -78,6 +85,7 @@ pub fn run(request: &str) -> Result<String, String> {
         Request::SetWindowMode { mode } => {
             json!({"supported": false, "widgetSupported": false, "mode": mode.as_str(), "applied": false})
         }
+        Request::SetWindowIcon { .. } => json!({"supported": false, "applied": false}),
     }
     .to_string())
 }
@@ -104,4 +112,7 @@ fn isolated_requests_do_not_register_or_send() {
         json!({"supported":false,"widgetSupported":false,"mode":"widget","applied":false})
     );
     assert!(run(r#"{"op":"setWindowMode","mode":"invalid"}"#).is_err());
+    let icon: serde_json::Value =
+        serde_json::from_str(&run(r#"{"op":"setWindowIcon","title":"EggDone 笔记"}"#).unwrap()).unwrap();
+    assert_eq!(icon, json!({"supported":false,"applied":false}));
 }

@@ -1,5 +1,5 @@
 import { color } from "./theme";
-import { cleanup, computed, effect, Image, List, signal, Storage, Text, untracked, View, type Bounds } from "nsh";
+import { cleanup, computed, effect, Image, List, platform, signal, Storage, Text, untracked, View, type Bounds } from "nsh";
 import { currentWindow, displays, Window } from "nsh/desktop";
 import { Input, RichEditor } from "nsh/base";
 import { Todos } from "eggdone-native";
@@ -510,30 +510,45 @@ export function NotesWorkspaceWindow(props: { ready: () => boolean }) {
     return name ? `${name} — EggDone 笔记` : "未命名笔记 — EggDone 笔记";
   });
 
+  function applyNativeIcon() {
+    if (platform.os !== "windows") return;
+    try {
+      Todos.desktop(JSON.stringify({ op: "setWindowIcon", title: untracked(title) }));
+    } catch { /* ignore in isolated/test environments */ }
+  }
+
   let syncingBounds = false;
   let wasOpen = false;
+  let iconTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(iconTimer));
   effect(() => {
     const isOpen = props.ready() && memoWorkspaceOpen();
     if (!isOpen) {
       wasOpen = false;
+      clearTimeout(iconTimer);
+      iconTimer = undefined;
       return;
     }
     if (wasOpen) return;
     wasOpen = true;
     const win = Window.get("notes-workspace");
-    if (!win) return;
-    const { origin, size } = untracked(notesWindowBounds);
-    const current = win.state()?.bounds;
-    if (origin !== "center" && (!current ||
-        Math.abs(current.origin.x - origin.x) >= 1 || Math.abs(current.origin.y - origin.y) >= 1 ||
-        Math.abs(current.size.width - size.width) >= 1 || Math.abs(current.size.height - size.height) >= 1)) {
-      syncingBounds = true;
-      try {
-        win.setBounds({ origin, size });
-      } finally {
-        syncingBounds = false;
+    if (win) {
+      const { origin, size } = untracked(notesWindowBounds);
+      const current = win.state()?.bounds;
+      if (origin !== "center" && (!current ||
+          Math.abs(current.origin.x - origin.x) >= 1 || Math.abs(current.origin.y - origin.y) >= 1 ||
+          Math.abs(current.size.width - size.width) >= 1 || Math.abs(current.size.height - size.height) >= 1)) {
+        syncingBounds = true;
+        try {
+          win.setBounds({ origin, size });
+        } finally {
+          syncingBounds = false;
+        }
       }
     }
+    applyNativeIcon();
+    clearTimeout(iconTimer);
+    iconTimer = setTimeout(() => { iconTimer = undefined; applyNativeIcon(); }, 60);
   });
 
   return (
