@@ -52,6 +52,7 @@ MVP 核心链路必须保持可用：
 
 ## 架构
 
+- NSH 应用以 TSX 为主：TS 是 NSH 的界面 DSL，不是 Node.js 运行时。界面、状态和交互逻辑优先用 TSX 实现；仅在系统 API、持久化、重计算或 TSX 难以表达的能力上使用 Rust/nshm，不为普通 UI 逻辑引入 Rust。
 - `eggdone-core/` 是与界面无关的 Rust 核心：SQLite 迁移、任务与分组、快捷输入语法、日程换算和便签（memo）操作。命令行 `eggdone-cli` 与 NSH 原生扩展共用它。
 - `nsh/ext/eggdone-native/` 是 NSH 原生扩展。它调用 `eggdone_core`，并保留 NSH 所需的桌面与数据交换模块：`sync.rs`（JSON 导入导出文档构建与合并）、`exchange.rs`、`desktop/` 与 `web.rs`。
 - `nsh/App.tsx` 管理原生窗口、托盘和生命周期；`nsh/Panel.tsx` 管理主面板的筛选、任务、分组和笔记视图；`nsh/runtime.ts` 维护状态、检测 SQLite 外部变更和通知。
