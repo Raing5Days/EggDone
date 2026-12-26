@@ -6,9 +6,9 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 
 ## 当前发布
 
-当前公开稳定版本是 [EggDone NSH 1.0.15](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.15)，基于 NSH 0.11.0。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
+当前公开稳定版本是 [EggDone NSH 1.0.16](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.16)，基于 NSH 0.11.0。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
 
-本版本已通过 `pnpm release:check`，其中 NSH 测试为 `90/90`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
+本版本已通过 `pnpm release:check`，其中 NSH 测试为 `93/93`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
 
 ## 功能
 
