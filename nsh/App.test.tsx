@@ -607,6 +607,26 @@ test("note autosave keeps the editor session and pending local UI", async () => 
   expect(reopened.texts().join("|")).toContain("第一段 继续输入 最后");
 });
 
+test("newly created note after pinned expanded note stays immediately editable", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 400, height: 760 });
+  await app.press("filter-notes");
+  await app.type("memo-input", "Pinned memo");
+  await app.press("memo-add");
+  const pinnedId = memoId("Pinned memo");
+  await app.waitFor(`memo-editor-${pinnedId}`);
+  await app.press(`memo-pin-${pinnedId}`);
+  await app.type("memo-input", "Fresh memo");
+  await app.press("memo-add");
+  const freshId = memoId("Fresh memo");
+  await app.waitFor(`memo-editor-${freshId}`);
+  await app.type(`memo-editor-${freshId}`, "即时可编辑");
+  await app.waitFor("已保存");
+  expect(app.texts().join("|")).toContain("即时可编辑");
+  await app.press(`memo-collapse-${freshId}`);
+  await app.waitFor(`memo-open-${freshId}`);
+  expect(app.texts().join("|")).toContain("即时可编辑");
+});
+
 test("drag handle reorders tasks with a preview, insertion marker and persistence", async () => {
   const app = await open("./PanelEntry.tsx", { platform: "windows" });
   await app.type("todo-input", "DragAlpha");

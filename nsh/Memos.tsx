@@ -1,5 +1,5 @@
 import { color } from "./theme";
-import { computed, Image, List, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, effect, Image, List, Text, untracked, View, type JSX } from "nsh";
 import type { Memo, TodoGroup } from "./types";
 import pin from "./pin.svg";
 import trash from "./trash.svg";
@@ -28,19 +28,21 @@ export interface MemosProps {
 }
 
 function MemoRow(props: MemosProps & { item: () => Memo }) {
-  const rowId = untracked(props.item).id;
+  // Derive expanded state reactively so recycled list cells never keep a stale row ID,
+  // while same-row autosave updates keep the boolean unchanged and avoid remounting MemoEditor.
+  const isExpanded = computed(() => props.expanded() === props.item().id);
   function titleOf(memo: Memo) {
     return memo.title.trim() || "未命名笔记";
   }
 
   return (
-    <View testID={`memo-${rowId}`}
-      style={{ paddingHorizontal: props.expanded() === rowId ? 10 : 7, paddingVertical: props.expanded() === rowId ? 10 : 6,
-        minHeight: props.expanded() === rowId ? undefined : 50, gap: 5, borderWidth: 1,
-        borderColor: props.expanded() === rowId ? color("eg-selected-border") : props.item().pinned ? color("eg-pinned-border") : color("border"),
-        borderRadius: props.expanded() === rowId ? 14 : 12,
-        backgroundColor: props.item().pinned ? (props.expanded() === rowId ? color("eg-pinned-expanded") : color("eg-pinned")) : color("card") }}>
-      {props.expanded() === rowId ? (
+    <View testID={`memo-${props.item().id}`}
+      style={{ paddingHorizontal: isExpanded() ? 10 : 7, paddingVertical: isExpanded() ? 10 : 6,
+        minHeight: isExpanded() ? undefined : 50, gap: 5, borderWidth: 1,
+        borderColor: isExpanded() ? color("eg-selected-border") : props.item().pinned ? color("eg-pinned-border") : color("border"),
+        borderRadius: isExpanded() ? 14 : 12,
+        backgroundColor: props.item().pinned ? (isExpanded() ? color("eg-pinned-expanded") : color("eg-pinned")) : color("card") }}>
+      {isExpanded() ? (
         <MemoEditor memo={props.item} groups={props.groups} dispatchGroup={props.dispatchGroup} narrow={props.narrow}
           save={props.save} move={props.move} pin={props.pin} remove={props.remove}
           collapse={() => props.setExpanded(null)} registerFlushBeforeClose={props.registerFlushBeforeClose} />
@@ -91,11 +93,21 @@ export function Memos(props: MemosProps) {
   });
   // Keep the List mounted across saves so the editor retains its selection and undo stack.
   const empty = computed(() => rows().length === 0);
+  let scrollTo: ((index: number) => void) | undefined;
+  effect(() => {
+    const id = props.expanded();
+    if (id === null) return;
+    const index = untracked(rows).findIndex(m => m.id === id);
+    if (index < 0) return;
+    const timer = setTimeout(() => scrollTo?.(index), 0);
+    cleanup(() => clearTimeout(timer));
+  });
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       {empty() ? props.empty() : (
-        <List testID="memo-list" each={rows()} keyExtractor={m => String(m.id)} estimatedItemSize={64}
+        <List ref={node => { scrollTo = index => node.scrollToIndex({ index, viewPosition: 0 }); }}
+          testID="memo-list" each={rows()} keyExtractor={m => String(m.id)} estimatedItemSize={64}
           style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
           {item => <MemoRow {...props} item={item} />}
         </List>
