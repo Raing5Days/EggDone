@@ -46,7 +46,7 @@ export function DataSettings(props: { scale?: () => number } = {}) {
         preview.set(null);
         await Todos.exchange(JSON.stringify({ op, token: pending.token, content: pending.content }));
         message.set("已合并任务和分组");
-        refreshTasks(true);
+        refreshTasks();
       } else {
         const result: { path: string } = JSON.parse(await Todos.exchange(JSON.stringify({ op })));
         message.set(`已保存到 ${result.path}`);

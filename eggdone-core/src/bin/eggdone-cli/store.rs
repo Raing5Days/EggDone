@@ -39,11 +39,7 @@ pub fn execute_at(dir: &std::path::Path, name: &str, args: &Value, write: bool) 
     if !write {
         return read(&c, name, args);
     }
-    let result = write_once(&mut c, name, args)?;
-    if fs::write(dir.join("sync-request"), uuid::Uuid::new_v4().to_string()).is_err() {
-        eprintln!("本地写入已成功，但无法通知 NSH 同步");
-    }
-    Ok(result)
+    write_once(&mut c, name, args)
 }
 
 fn read(c: &Connection, name: &str, a: &Value) -> Output {

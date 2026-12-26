@@ -17,7 +17,6 @@ import { allTodos as todos, allGroups as groups, allMemos as memos, clock, locat
 import { trayTodoId } from "./WindowSettings";
 import { Batch } from "./Batch";
 import { quickPreview } from "./QuickAdd";
-import { watchFocus, changed } from "./sync";
 import { DRAG_LEAVE_GRACE_MS, DRAG_RELEASE_GRACE_MS, DRAG_WATCHDOG_MS, dragReducer, type DragSession } from "./dragSession";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
@@ -306,7 +305,6 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
     const result = request<Todo>(command);
     if (!result) return false;
     todos.set(result.filter(t => t.deleted_at == null && t.archived_at == null));
-    if (command.op !== "list") changed();
     return true;
   }
 
@@ -320,7 +318,6 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
       dispatch({ op: "list" });
       memoDispatch({ op: "memos" });
     }
-    if (command.op !== "groups") changed();
     return true;
   }
 
@@ -330,7 +327,6 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
       if (Array.isArray(parsed)) {
         error.set("");
         memos.set(parsed as Memo[]);
-        if (command.op !== "memos") changed();
         return parsed as Memo[];
       }
       const message = parsed && typeof parsed === "object" && "error" in parsed ? String((parsed as { error?: unknown }).error ?? "") : "";
@@ -342,7 +338,6 @@ export function Panel(props: { addRequest?: () => number; todayRequest?: () => n
   }
 
   const reload = () => refreshTasks();
-  watchFocus();
   // A window losing focus or the app leaving active cancels any live drag. Scheduling the
   // cancel outside the reactive run keeps the graph clean, and a quick refocus before the
   // grace clears the pending cancel. This is the path that catches a drop released outside

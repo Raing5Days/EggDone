@@ -32,7 +32,7 @@ pub async fn preview(raw: &str) -> Result<String, String> {
     };
     let url = parse_validated_url(&candidate)?;
 
-    let worker = crate::cloud::worker()?;
+    let worker = crate::worker()?;
     worker
         .spawn(async move { fetch(&url).await })
         .await

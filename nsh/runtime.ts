@@ -1,7 +1,6 @@
 import { signal, untracked } from "nsh";
 import { Todos } from "eggdone-native";
 import type { Memo, Todo, TodoGroup } from "./types";
-import { busy, changed, settings, startSync } from "./sync";
 
 export const allTodos = signal<Todo[]>([]);
 export const allGroups = signal<TodoGroup[]>([]);
@@ -51,7 +50,7 @@ function sameMemos(previous: Memo[], next: Memo[]) {
   return true;
 }
 
-export function refreshTasks(notify = false) {
+export function refreshTasks() {
   const groups = JSON.parse(Todos.dispatch('{"op":"groups"}'));
   const tasks = JSON.parse(Todos.dispatch('{"op":"list"}'));
   const memos = JSON.parse(Todos.dispatch('{"op":"memos"}'));
@@ -60,21 +59,17 @@ export function refreshTasks(notify = false) {
     return;
   }
   runtimeError.set("");
-  const todosChanged = !sameTodos(allTodos(), tasks);
-  const groupsChanged = !sameGroups(allGroups(), groups);
-  if (groupsChanged) allGroups.set(groups);
-  if (todosChanged) allTodos.set(tasks);
+  if (!sameGroups(allGroups(), groups)) allGroups.set(groups);
+  if (!sameTodos(allTodos(), tasks)) allTodos.set(tasks);
   if (!sameMemos(allMemos(), memos)) allMemos.set(memos);
-  if (notify && (todosChanged || groupsChanged)) changed();
 }
 
 export function startRuntime() {
   let version = JSON.parse(Todos.dispatch('{"op":"watch"}')).version;
   untracked(() => refreshTasks());
-  const stopSync = startSync(() => refreshTasks());
   function collect(op: "tick" | "actions") {
     const result = JSON.parse(Todos.desktop(JSON.stringify({ op })));
-    if (result.changed) { refreshTasks(); changed(); }
+    if (result.changed) refreshTasks();
     if (result.locate) refreshTasks();
     if (result.locate) locateRequest.set({ id: result.locate });
     if (result.error) runtimeError.set(result.error);
@@ -92,15 +87,10 @@ export function startRuntime() {
       version = state.version;
       refreshTasks();
     }
-    if (state.sync && settings()?.enabled && settings()?.credentialsConfigured && !busy()) {
-      Todos.dispatch('{"op":"ack_sync"}');
-      changed();
-    }
   }, 1500);
   return () => {
     clearTimeout(first);
     clearInterval(watcher);
     clearInterval(reminders);
-    stopSync();
   };
 }

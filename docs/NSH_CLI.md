@@ -1,6 +1,6 @@
 # EggDone NSH 本地命令行、MCP 与 HTTP
 
-`eggdone-cli.exe` 是一个独立的 Rust 程序，包含普通 CLI、MCP stdio 和可选 HTTP 服务三种入口。三种入口共用任务操作、快速输入语法和 NSH 的 `eggdone.sqlite3`。无需启动桌面程序即可读写本地任务。程序不访问网络、系统凭据或云端配置。成功写入后，它会在数据库旁写入 `sync-request`，由运行中的 NSH 处理同步。标记写入失败时本地更改仍然有效，诊断信息输出到 stderr。
+`eggdone-cli.exe` 是一个独立的 Rust 程序，包含普通 CLI、MCP stdio 和可选 HTTP 服务三种入口。三种入口共用任务操作、快速输入语法和 NSH 的 `eggdone.sqlite3`。无需启动桌面程序即可读写本地任务。程序不访问网络、系统凭据或云端配置。运行中的 NSH 会通过 SQLite 变更检测自动刷新本地任务。
 
 ## 构建和试用
 
@@ -93,7 +93,7 @@ HTTP 接口使用与 CLI、MCP 相同的工具目录和参数校验。版本化�
 
 单次入站请求体上限为 64 KiB，整个批次共用此上限，出站响应不受此入站限制。最多同时处理 16 个 HTTP 请求。服务每分钟最多处理 120 个调用，其中 POST 调用最多 60 个。`/v1/batch` 按子项数同时扣减总调用和 POST 配额，包括查询、失败项和幂等重试，不额外收取批次外层配额。执行前一次性预留整个批次的配额，任一配额不足则整批返回 `429 RATE_LIMITED`，不执行任何子项，也不扣减配额。空批次保持返回空结果且不扣配额。批次仍顺序执行，各子项保留自己的 `status` 和 `response`，业务失败不会回滚已经成功的其他子项。
 
-请求体超限返回 `413 BODY_TOO_LARGE`，缺失或不支持的 Content-Type 返回 `415 UNSUPPORTED_MEDIA_TYPE`，错误目录 `/v1/errors` 包含这些映射。写入仍使用 SQLite 的忙等待设置处理跨进程并发，成功写入后会写入 `sync-request`，运行中的 NSH 会按现有同步流程刷新。数据库不可用时返回 `DATABASE_UNAVAILABLE` 和 `503`。HTTP 服务不会记录 token、标题或备注内容。
+请求体超限返回 `413 BODY_TOO_LARGE`，缺失或不支持的 Content-Type 返回 `415 UNSUPPORTED_MEDIA_TYPE`，错误目录 `/v1/errors` 包含这些映射。写入仍使用 SQLite 的忙等待设置处理跨进程并发，运行中的 NSH 会通过 SQLite 变更检测自动刷新。数据库不可用时返回 `DATABASE_UNAVAILABLE` 和 `503`。HTTP 服务不会记录 token、标题或备注内容。
 
 CLI 适合脚本和一次性命令，MCP stdio 适合受信任的本地 AI 客户端，HTTP 适合需要长期连接本机端口的自动化程序。三种入口共享工具目录、参数校验、SQLite 数据库、幂等 request-id 和版本冲突语义。HTTP 只在显式启动期间可用，调用方应处理服务停止和 `401`、`409`、`429`、`503` 等错误。
 

@@ -53,11 +53,11 @@ MVP 核心链路必须保持可用：
 ## 架构
 
 - `eggdone-core/` 是与界面无关的 Rust 核心：SQLite 迁移、任务与分组、快捷输入语法、日程换算和便签（memo）操作。命令行 `eggdone-cli` 与 NSH 原生扩展共用它。
-- `nsh/ext/eggdone-native/` 是 NSH 原生扩展。它调用 `eggdone_core`，并保留 NSH 所需的桌面协议模块：`sync.rs`、`note_sync.rs`、`note_attachments.rs`、`note_attachment_sync.rs`、`s3_sync.rs`（云端任务/分组同步与凭证）以及 `notes.rs`（仅测试）。这些模块直接位于扩展源码目录，测试夹具在 `nsh/ext/eggdone-native/fixtures/`。
-- `nsh/App.tsx` 管理原生窗口、托盘和生命周期；`nsh/Panel.tsx` 管理主面板的筛选、任务、分组和笔记视图；`nsh/runtime.ts` 维护状态、检测 SQLite 外部变更、同步请求和通知。
+- `nsh/ext/eggdone-native/` 是 NSH 原生扩展。它调用 `eggdone_core`，并保留 NSH 所需的桌面与数据交换模块：`sync.rs`（JSON 导入导出文档构建与合并）、`exchange.rs`、`desktop/` 与 `web.rs`。
+- `nsh/App.tsx` 管理原生窗口、托盘和生命周期；`nsh/Panel.tsx` 管理主面板的筛选、任务、分组和笔记视图；`nsh/runtime.ts` 维护状态、检测 SQLite 外部变更和通知。
 - `nsh/Memos.tsx` 与 `nsh/MemoEditor.tsx` 是笔记列表和富文本/markdown 编辑器；`nsh/MemoContent.ts` 负责文档格式和预览。自动保存期间编辑器必须保持挂载，不能重建输入组件，否则会丢字或重置光标。
 - `nsh/Groups.tsx`、`nsh/Settings.tsx`、`nsh/WindowSettings.tsx`、`nsh/Shortcut.tsx` 分别处理分组、设置页、窗口布局和全局快捷键。
-- `nsh/ext/eggdone-native/src/desktop/` 处理 Windows 提醒与登录启动；`exchange.rs` 处理 JSON 导入导出与 SQLite 备份；`cloud.rs` 异步执行签名 S3 请求。Windows 通知使用 `tauri-winrt-notification` crate 的 WinRT Toast 封装，不包含 Tauri 应用运行时。
+- `nsh/ext/eggdone-native/src/desktop/` 处理 Windows 提醒与登录启动；`exchange.rs` 处理 JSON 导入导出与 SQLite 备份；`web.rs` 处理网页链接预览。Windows 通知使用 `tauri-winrt-notification` crate 的 WinRT Toast 封装，不包含 Tauri 应用运行时。
 - 数据目录：默认 `%APPDATA%\com.eggdone.desktop.nsh`（`eggdone.sqlite3`），可用 `EGGDONE_NSH_DATA_DIR` 覆盖。测试使用 `EGGDONE_NSH_TEST_DIR`，绝不触碰真实任务库或登录启动项。
 - 快捷新增与 CLI/MCP 约定见 [NSH_CLI.md](docs/NSH_CLI.md)。
 
@@ -87,7 +87,7 @@ MVP 核心链路必须保持可用：
 - SQL 使用参数绑定，禁止拼接用户输入。
 - 新增数据库字段追加迁移，保持旧 JSON 导入和同步文档兼容。跨设备合并使用 `uuid`，保留 `deleted_at`，防止旧记录合并后复现。
 - `due_date` 表示本地日历日期（`YYYY-MM-DD`），`due_at`/`reminder_at` 使用 UTC 毫秒时间戳。
-- 本地变更不等待网络；任务与便签分别使用独立对象和 ETag。S3 密钥只存系统凭据库。
+- 本地变更不等待网络。
 - 保持组件小而明确；注释说明原因和平台差异，不复述代码。
 - UI 文案以简体中文为主，标识符和代码注释使用英文。
 
@@ -109,5 +109,5 @@ MVP 核心链路必须保持可用：
 
 - 保持改动聚焦，不顺带重构无关模块。
 - 更新用户可见行为时同步更新 README。
-- 云同步已实现；不加入账户系统、遥测或自动更新，除非需求明确提出。
+- 不加入账户系统、遥测或云同步，除非需求明确提出。
 - 笔记自动保存测试要覆盖“保存中继续输入不丢字”；笔记视图切换不得改变顶部进度条导致的布局高度。

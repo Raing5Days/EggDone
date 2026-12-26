@@ -1,54 +1,25 @@
 use nsh_core::prelude::*;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::OnceLock};
 
-mod cloud;
-#[cfg(test)]
-mod cloud_test;
 mod desktop;
 mod exchange;
+mod sync;
 mod web;
 
 use eggdone_core::{db, schedule};
-#[allow(dead_code)]
-mod note_attachment_sync;
-#[allow(dead_code)]
-mod note_attachments;
-#[allow(dead_code)]
-mod note_sync;
-#[cfg(test)]
-#[allow(dead_code)]
-mod notes;
-mod sync;
-#[allow(dead_code)]
-mod s3_sync {
-    include!("s3_sync.rs");
 
-    pub async fn task_etag(prepared: &PreparedManualSync) -> Result<Option<String>, String> {
-        get_object_state(prepared, &prepared.object_key)
-            .await
-            .map(|(_, tag)| tag)
-    }
-
-    #[cfg(test)]
-    pub fn prepared_for_test(endpoint: &str) -> PreparedManualSync {
-        let bucket = Bucket::new(
-            "test",
-            Region::Custom {
-                region: "us-east-1".into(),
-                endpoint: endpoint.into(),
-            },
-            Credentials::new(Some("test"), Some("local-test-only"), None, None, None).unwrap(),
-        )
-        .unwrap()
-        .with_path_style();
-        PreparedManualSync {
-            bucket,
-            object_key: "todos.json".into(),
-            note_object_key: String::new(),
-            note_attachment_object_key: String::new(),
-            note_asset_prefix: String::new(),
-        }
-    }
+pub(crate) fn worker() -> Result<&'static tokio::runtime::Runtime, String> {
+    static WORKER: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
+    WORKER
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 #[native_module("eggdone-native")]
@@ -84,13 +55,7 @@ fn execute(request: &str) -> Result<String, String> {
         let version: i64 = connection
             .query_row("PRAGMA data_version", [], |row| row.get(0))
             .map_err(|e| e.to_string())?;
-        let flag = std::path::Path::new(connection.path().ok_or("Missing database path")?)
-            .with_file_name("sync-request");
-        return Ok(serde_json::json!({"version":version,"sync":flag.is_file()}).to_string());
-    }
-    if request == r#"{"op":"ack_sync"}"# {
-        let _ = std::fs::remove_file(database_path()?.with_file_name("sync-request"));
-        return Ok("null".into());
+        return Ok(serde_json::json!({"version":version}).to_string());
     }
     eggdone_core::dispatch_on(connection, request)
 }
@@ -102,11 +67,6 @@ impl Todos {
         std::env::var_os("EGGDONE_NSH_TEST_DIR").is_some_and(|dir| !dir.is_empty())
     }
 
-    /// Run credential and signed S3 operations off the panel's event loop.
-    pub async fn cloud(request: String) -> Result<String, String> {
-        cloud::run(request).await
-    }
-
     /// Check local Windows reminders or read and update login startup.
     pub fn desktop(request: String) -> String {
         desktop::run(&request)
@@ -115,7 +75,7 @@ impl Todos {
 
     /// Run file exports, backups and imports outside the UI thread.
     pub async fn exchange(request: String) -> Result<String, String> {
-        cloud::worker()?
+        worker()?
             .spawn_blocking(move || exchange::run(&request))
             .await
             .map_err(|e| e.to_string())?
