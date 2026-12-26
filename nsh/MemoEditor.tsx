@@ -95,7 +95,14 @@ export function MemoEditor(props: MemoEditorProps) {
     return ok;
   }
 
+  let focusTimer: ReturnType<typeof setTimeout> | undefined;
+  function cancelPendingFocus() {
+    clearTimeout(focusTimer);
+    focusTimer = undefined;
+  }
+
   function schedule() {
+    cancelPendingFocus();
     notice.set("");
     setSavedState("saving");
     clearTimeout(timer);
@@ -103,8 +110,15 @@ export function MemoEditor(props: MemoEditorProps) {
   }
 
   const unregisterFlush = props.registerFlushBeforeClose?.(id, () => flush());
+  // Re-apply focus on the next tick after native mount so submitting memo-input
+  // cannot leave focus stuck on the header input instead of the new RichEditor.
+  focusTimer = setTimeout(() => {
+    focusTimer = undefined;
+    if (!removed) focusEditor();
+  }, 0);
   cleanup(() => {
     unregisterFlush?.();
+    cancelPendingFocus();
     clearTimeout(timer);
     if (!removed) flush(true);
     session.dispose();
@@ -214,7 +228,7 @@ export function MemoEditor(props: MemoEditorProps) {
       <View style={{ ...row, gap: 8 }}>
         <Input testID={`memo-title-${id}`} value={title()} placeholder="给笔记起个标题…"
           style={{ flex: 1, minWidth: 0, height: 30, color: color("foreground"), fontSize: 16 * fontScale(), fontWeight: 700, placeholderColor: color("eg-placeholder") }}
-          onChange={e => { title.set(Array.from(e.value).slice(0, 200).join("")); schedule(); }} />
+          onChange={e => { cancelPendingFocus(); title.set(Array.from(e.value).slice(0, 200).join("")); schedule(); }} />
         <View testID={`memo-collapse-${id}`} role="button" accessibilityLabel="收起笔记"
           style={{ height: 26, minWidth: 44, paddingHorizontal: 10, borderRadius: 13, alignItems: "center", justifyContent: "center", cursor: "pointer", backgroundColor: color("eg-editor-toolbar") }}
           hoverStyle={{ backgroundColor: color("eg-editor-hover") }} onPress={collapse}>
