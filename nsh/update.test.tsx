@@ -25,7 +25,7 @@ test("update check blocks repeated presses across settings remounts and shows in
       "nsh/updater": {
         checkForUpdate: check.check,
         promptForUpdate: () => { prompts++; },
-        shellInfo: () => ({ version: "1.0.15", build: 12, nshVersion: "0.11.0", packages: false }),
+        shellInfo: { version: "1.0.15", build: 12, nshVersion: "0.11.0", packages: false },
       },
     },
   });
