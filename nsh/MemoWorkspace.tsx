@@ -510,21 +510,32 @@ export function NotesWorkspaceWindow(props: { ready: () => boolean }) {
     return name ? `${name} — EggDone 笔记` : "未命名笔记 — EggDone 笔记";
   });
 
-  function applyNativeIcon() {
-    if (platform.os !== "windows") return;
+  let iconApplied = false;
+  let iconTimer: ReturnType<typeof setTimeout> | undefined;
+  function applyNativeIcon(attempt = 0) {
+    if (platform.os !== "windows" || !untracked(memoWorkspaceOpen)) return;
     try {
-      Todos.desktop(JSON.stringify({ op: "setWindowIcon", title: untracked(title) }));
+      const result = JSON.parse(Todos.desktop(JSON.stringify({ op: "setWindowIcon", title: untracked(title) }))) as { applied?: boolean };
+      if (result.applied) {
+        iconApplied = true;
+        return;
+      }
     } catch { /* ignore in isolated/test environments */ }
+    const delays = [60, 180, 400];
+    if (attempt < delays.length) {
+      clearTimeout(iconTimer);
+      iconTimer = setTimeout(() => { iconTimer = undefined; applyNativeIcon(attempt + 1); }, delays[attempt]);
+    }
   }
 
   let syncingBounds = false;
   let wasOpen = false;
-  let iconTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(iconTimer));
   effect(() => {
     const isOpen = props.ready() && memoWorkspaceOpen();
     if (!isOpen) {
       wasOpen = false;
+      iconApplied = false;
       clearTimeout(iconTimer);
       iconTimer = undefined;
       return;
@@ -546,9 +557,7 @@ export function NotesWorkspaceWindow(props: { ready: () => boolean }) {
         }
       }
     }
-    applyNativeIcon();
-    clearTimeout(iconTimer);
-    iconTimer = setTimeout(() => { iconTimer = undefined; applyNativeIcon(); }, 60);
+    applyNativeIcon(0);
   });
 
   return (
@@ -571,6 +580,7 @@ export function NotesWorkspaceWindow(props: { ready: () => boolean }) {
       closeOnPress={false}
       onClosePress={() => { closeMemoWorkspace(); }}
       onOpenChange={({ open }) => { if (!open) memoWorkspaceOpen.set(false); }}
+      onFocusChange={({ focused }) => { if (focused && !iconApplied) applyNativeIcon(0); }}
       onBoundsChange={({ bounds }) => { if (!syncingBounds) saveNotesWindowBounds(bounds); }}>
       {() => <MemoWorkspaceBody />}
     </Window>

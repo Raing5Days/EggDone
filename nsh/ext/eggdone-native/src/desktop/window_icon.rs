@@ -1,4 +1,6 @@
 use serde_json::json;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use windows_sys::core::BOOL;
 use windows_sys::Win32::{
@@ -6,8 +8,9 @@ use windows_sys::Win32::{
     System::Threading::GetCurrentProcessId,
     UI::WindowsAndMessaging::{
         CreateIconFromResourceEx, EnumWindows, GetSystemMetrics, GetWindowTextW,
-        GetWindowThreadProcessId, SendMessageW, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR,
-        SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
+        GetWindowThreadProcessId, IsWindowVisible, LoadImageW, SendMessageW, SetClassLongPtrW,
+        GCLP_HICON, GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR,
+        LR_LOADFROMFILE, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
     },
 };
 
@@ -59,13 +62,41 @@ fn pick_entry<'a>(entries: &'a [IconEntry], target_w: i32, target_h: i32) -> Opt
     })
 }
 
-fn create_hicon(data: &[u8], target_w: i32, target_h: i32) -> HICON {
+fn ensure_cached_ico_file() -> Option<PathBuf> {
+    let path = std::env::temp_dir().join("eggdone-app-icon.ico");
+    if fs::read(&path).as_deref().ok() != Some(APP_ICON_ICO) {
+        fs::write(&path, APP_ICON_ICO).ok()?;
+    }
+    Some(path)
+}
+
+fn load_hicon_from_file(path: &PathBuf, target_w: i32, target_h: i32) -> HICON {
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path to a valid `.ico` file on disk.
+    unsafe {
+        LoadImageW(
+            std::ptr::null_mut(),
+            wide.as_ptr(),
+            IMAGE_ICON,
+            target_w,
+            target_h,
+            LR_LOADFROMFILE,
+        ) as HICON
+    }
+}
+
+fn create_hicon_fallback(data: &[u8], target_w: i32, target_h: i32) -> HICON {
     let entries = parse_ico_entries(data);
     let Some(entry) = pick_entry(&entries, target_w, target_h) else {
         return std::ptr::null_mut();
     };
     let slice = &data[entry.offset..entry.offset + entry.size];
-    // SAFETY: `slice` is a valid ICO image payload (DIB or PNG) and `0x00030000` is the standard Win32 icon format version.
+    // SAFETY: `slice` is a valid ICO image payload and `0x00030000` is the Win32 icon format version.
     unsafe {
         CreateIconFromResourceEx(
             slice.as_ptr(),
@@ -90,8 +121,20 @@ fn app_icons() -> Option<(HICON, HICON)> {
                 GetSystemMetrics(SM_CYSMICON).max(16),
             )
         };
-        let big = create_hicon(APP_ICON_ICO, big_w, big_h);
-        let small = create_hicon(APP_ICON_ICO, small_w, small_h);
+        let (mut big, mut small) = if let Some(path) = ensure_cached_ico_file() {
+            (
+                load_hicon_from_file(&path, big_w, big_h),
+                load_hicon_from_file(&path, small_w, small_h),
+            )
+        } else {
+            (std::ptr::null_mut(), std::ptr::null_mut())
+        };
+        if big.is_null() {
+            big = create_hicon_fallback(APP_ICON_ICO, big_w, big_h);
+        }
+        if small.is_null() {
+            small = create_hicon_fallback(APP_ICON_ICO, small_w, small_h);
+        }
         if big.is_null() && small.is_null() {
             None
         } else {
@@ -114,6 +157,9 @@ unsafe extern "system" fn find_window_proc(window: HWND, param: LPARAM) -> BOOL 
     unsafe {
         GetWindowThreadProcessId(window, &mut process);
         if process != GetCurrentProcessId() {
+            return 1;
+        }
+        if IsWindowVisible(window) == 0 {
             return 1;
         }
         let mut buf = [0u16; 256];
@@ -150,8 +196,10 @@ pub(super) fn apply_icon(title: &str) -> Result<String, String> {
     let Some(hwnd) = find_target_window(title) else {
         return Ok(json!({ "supported": true, "applied": false }).to_string());
     };
-    // SAFETY: `hwnd` is a top-level window of the current process and `big`/`small` are process-lifetime HICONs.
+    // SAFETY: `hwnd` is a visible top-level window of the current process and `big`/`small` are process-lifetime HICONs.
     unsafe {
+        SetClassLongPtrW(hwnd, GCLP_HICON, big as isize);
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, small as isize);
         SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, big as LPARAM);
         SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, small as LPARAM);
     }
