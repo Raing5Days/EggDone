@@ -1201,3 +1201,72 @@ test("unsupported platform hides desktop widget window mode", async () => {
   expect(app.accessibility("window-mode-pinned")).not.toBeNull();
   expect(app.texts().join("|")).toContain("暂不支持桌面小组件");
 });
+
+test("notes workspace pop-out, edit, sidebar toggle, mutex and close-flush", async () => {
+  const app = await open("./PanelEntry.tsx", { platform: "windows", width: 1024, height: 768, clock: {} });
+  await app.press("filter-notes");
+  await app.type("memo-input", "超展开工作区测试");
+  await app.press("memo-add");
+  const firstId = memoId("超展开工作区测试");
+  await app.waitFor(`memo-editor-${firstId}`);
+  await app.type("label:笔记内容", "内联草稿");
+
+  // Pop out before the 600ms debounce finishes: inline draft must flush and collapse.
+  await app.press(`memo-popout-${firstId}`);
+  await app.waitFor(`ws-memo-editor-${firstId}`);
+  expect(app.windowIds()).toContain("notes-workspace");
+  expect(app.window("notes-workspace").state()?.visible).toBe(true);
+  expect(app.count(`memo-editor-${firstId}`)).toBe(0);
+  expect(memoPreview(memoCommand({ op: "memos" }).find(m => m.id === firstId)?.content)).toContain("内联草稿");
+
+  // Continue editing in the workspace window and create a second note from the sidebar.
+  await app.type("label:独立窗口笔记内容", " 独立窗口续写");
+  await app.press("ws-memo-add");
+  await app.waitUntil(() => memoPreview(memoCommand({ op: "memos" }).find(m => m.id === firstId)?.content).includes("独立窗口续写"));
+  const allAfterAdd = memoCommand({ op: "memos" });
+  const secondId = allAfterAdd.reduce((max, item) => Math.max(max, item.id), 0);
+  expect(secondId).toBeGreaterThan(firstId);
+  await app.waitFor(`ws-memo-title-${secondId}`);
+  await app.type(`ws-memo-title-${secondId}`, "独立窗口新建笔记");
+  await app.type("label:独立窗口笔记内容", "第二篇内容");
+
+  // Toggle sidebar visibility.
+  expect(app.shows("ws-sidebar")).toBe(true);
+  await app.press("ws-sidebar-toggle");
+  expect(app.shows("ws-sidebar")).toBe(false);
+  await app.press("ws-sidebar-toggle");
+  expect(app.shows("ws-sidebar")).toBe(true);
+
+  // Single-editor mutex: clicking a memo in the main panel switches the workspace instead of opening an inline editor.
+  await app.press(`memo-open-${firstId}`);
+  await app.waitFor(`ws-memo-editor-${firstId}`);
+  expect(app.count(`memo-editor-${firstId}`)).toBe(0);
+  expect(memoCommand({ op: "memos" }).find(m => m.id === secondId)?.title).toBe("独立窗口新建笔记");
+
+  // Close-flush protection: closing immediately after typing persists unsaved content.
+  await app.type("label:独立窗口笔记内容", " 关闭前落盘");
+  await app.window("notes-workspace").pressClose();
+  expect(app.windowIds()).not.toContain("notes-workspace");
+  expect(memoPreview(memoCommand({ op: "memos" }).find(m => m.id === firstId)?.content)).toContain("关闭前落盘");
+  app.dispose();
+});
+
+test("notes workspace restores saved bounds from storage and opens from notes tab", async () => {
+  const wsBounds = { origin: { x: 80, y: 60 }, size: { width: 820, height: 600 } };
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1280,
+    height: 800,
+    storage: { notesWindowBounds: JSON.stringify(wsBounds) },
+  });
+  expect(app.windowIds().length).toBe(0);
+  await app.reopen();
+  await app.press("filter-notes");
+  await app.press("memo-workspace-open");
+  await app.waitFor("memo-workspace");
+  expect(app.windowIds()).toContain("notes-workspace");
+  expect(app.window("notes-workspace").state()?.bounds).toEqual(wsBounds);
+  await app.window("notes-workspace").pressClose();
+  expect(app.windowIds()).not.toContain("notes-workspace");
+  app.dispose();
+});

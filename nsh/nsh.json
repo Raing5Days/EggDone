@@ -5,6 +5,7 @@
   "build": 12,
   "singleInstance": true,
   "appearance": "light",
+  "icon": "icon.png",
   "updater": {
     "github": "Raing5Days/EggDone",
     "publicKey": "DtD7NzRO33uF5G1/1GxMyleEVKiIQb9Fq8d4wdmmWRU="
