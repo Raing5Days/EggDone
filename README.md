@@ -8,7 +8,7 @@ EggDone 是一个轻量级、托盘常驻的 Todo 桌面应用。启动后不显
 
 当前公开稳定版本是 [EggDone NSH 1.0.15](https://github.com/Raing5Days/EggDone/releases/tag/nsh-1.0.15)，基于 NSH 0.11.0。Windows x64 提供目录 ZIP、可选择安装路径的安装器和设置页手动更新。CLI、MCP、HTTP 入口继续通过独立工具 ZIP 发布。
 
-本版本已通过 `pnpm release:check`，其中 NSH 测试为 `89/89`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
+本版本已通过 `pnpm release:check`，其中 NSH 测试为 `90/90`。更新归档的 SHA-256 和大小记录在签名更新清单 `latest.json` 中，CLI 工具包另含逐文件校验清单。
 
 ## 功能
 
@@ -99,7 +99,7 @@ package/latest.json.sig
 
 应用从 `https://github.com/Raing5Days/EggDone/releases/latest/download/latest.json` 及同目录的签名读取更新信息，清单内的归档 URL 固定指向 `releases/download/nsh-<版本>/`。发布后需验证清单和签名返回 HTTP 200，并把这两个文件和清单指定的更新归档下载到独立目录，对该目录执行同一 `--verify` 命令。只有本地清单或 ZIP 内含有清单时，线上更新入口仍不可用。
 
-设置页检查更新时，按钮显示“正在检查…”并禁用，离开设置后再进入也保留该状态。Windows 上已有官方更新窗口时，再次点击会尝试聚焦该窗口，下载和安装继续在原窗口进行。
+设置页检查更新时，按钮显示“正在检查…”并禁用，离开设置后再进入也保留该状态。已是最新版本时在卡片内显示当前版本，不再弹出系统提示；发现新版本时显示版本号并打开 NSH 原生更新窗口。Windows 上已有官方更新窗口时，再次点击会尝试聚焦该窗口，下载和安装继续在原窗口进行。
 
 桌面应用和本地服务是两个独立进程，共享同一应用数据目录和 SQLite 数据库。需要命令行、MCP 或 HTTP 控制时分发独立的 CLI 工具 ZIP。HTTP 服务默认关闭，第三方程序需要显式执行 `eggdone-cli.exe http` 并使用 Bearer token。工具 ZIP 中的 `NSH_CLI.md` 包含三种入口的调用说明。
 
