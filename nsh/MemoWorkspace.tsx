@@ -1,6 +1,6 @@
 import { color } from "./theme";
 import { cleanup, computed, effect, Image, List, signal, Storage, Text, untracked, View, type Bounds } from "nsh";
-import { displays, Window } from "nsh/desktop";
+import { currentWindow, displays, Window } from "nsh/desktop";
 import { Input, RichEditor } from "nsh/base";
 import { Todos } from "eggdone-native";
 import type { Memo, Todo, TodoGroup } from "./types";
@@ -131,6 +131,9 @@ function WorkspaceEditor(props: {
   memoId: number;
   sidebarOpen: () => boolean;
   toggleSidebar: () => void;
+  titleBarHeight: () => number;
+  titleBarLeft: () => number;
+  titleBarRight: () => number;
   groups: () => TodoGroup[];
   dispatchGroup: (command: GroupCommand) => boolean;
   save: (id: number, title: string, content: string) => boolean;
@@ -178,7 +181,7 @@ function WorkspaceEditor(props: {
 
   return (
     <View style={{ flex: 1, minWidth: 0, minHeight: 0, backgroundColor: color("background") }}>
-      <View style={{ ...row, height: 46, paddingHorizontal: 14, gap: 8, borderBottomWidth: 1, borderColor: color("border"), backgroundColor: color("card") }}>
+      <View desktop={{ windowDrag: true }} style={{ ...row, height: Math.max(46, props.titleBarHeight()), paddingLeft: 14 + (props.sidebarOpen() ? 0 : props.titleBarLeft()), paddingRight: 14 + props.titleBarRight(), gap: 8, borderBottomWidth: 1, borderColor: color("border"), backgroundColor: color("card") }}>
         <View testID="ws-sidebar-toggle" role="button" accessibilityLabel={props.sidebarOpen() ? "收起笔记列表" : "展开笔记列表"}
           style={{ ...center, height: 28, paddingHorizontal: 10, borderRadius: 8, cursor: "pointer", backgroundColor: color("secondary") }}
           hoverStyle={{ backgroundColor: color("eg-button-hover") }} onPress={props.toggleSidebar}>
@@ -234,6 +237,10 @@ function WorkspaceEditor(props: {
 }
 
 function MemoWorkspaceBody() {
+  const win = currentWindow();
+  const barHeight = () => win?.titleBar().height ?? 46;
+  const barLeft = () => win?.titleBar().left ?? 0;
+  const barRight = () => win?.titleBar().right ?? 0;
   const sidebarOpen = signal(true);
   const selectedGroup = signal<string | null>("all");
   const searchQuery = signal("");
@@ -365,8 +372,8 @@ function MemoWorkspaceBody() {
   return (
     <View testID="memo-workspace" style={{ flex: 1, flexDirection: "row", backgroundColor: color("background") }}>
       {sidebarOpen() && (
-        <View testID="ws-sidebar" style={{ width: 236, borderRightWidth: 1, borderColor: color("border"), backgroundColor: color("card"), padding: 10, gap: 8 }}>
-          <View style={{ ...row, gap: 6 }}>
+        <View testID="ws-sidebar" style={{ width: 236, borderRightWidth: 1, borderColor: color("border"), backgroundColor: color("card"), padding: 10, paddingTop: 0, gap: 8 }}>
+          <View desktop={{ windowDrag: true }} style={{ ...row, height: Math.max(46, barHeight()), paddingLeft: barLeft(), gap: 6 }}>
             <Text style={{ flex: 1, fontSize: 15 * fontScale(), fontWeight: 800, color: color("foreground") }}>
               {`笔记 (${filteredMemos().length})`}
             </Text>
@@ -439,7 +446,7 @@ function MemoWorkspaceBody() {
           if (id === null) {
             return (
               <View style={{ flex: 1, minHeight: 0, backgroundColor: color("background") }}>
-                <View style={{ ...row, height: 46, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: color("border"), backgroundColor: color("card") }}>
+                <View desktop={{ windowDrag: true }} style={{ ...row, height: Math.max(46, barHeight()), paddingLeft: 14 + (sidebarOpen() ? 0 : barLeft()), paddingRight: 14 + barRight(), borderBottomWidth: 1, borderColor: color("border"), backgroundColor: color("card") }}>
                   <View testID="ws-sidebar-toggle" role="button" accessibilityLabel={sidebarOpen() ? "收起笔记列表" : "展开笔记列表"}
                     style={{ ...center, height: 28, paddingHorizontal: 10, borderRadius: 8, cursor: "pointer", backgroundColor: color("secondary") }}
                     hoverStyle={{ backgroundColor: color("eg-button-hover") }} onPress={() => sidebarOpen.update(v => !v)}>
@@ -464,6 +471,9 @@ function MemoWorkspaceBody() {
             <WorkspaceEditor memoId={id}
               sidebarOpen={sidebarOpen}
               toggleSidebar={() => sidebarOpen.update(v => !v)}
+              titleBarHeight={barHeight}
+              titleBarLeft={barLeft}
+              titleBarRight={barRight}
               groups={allGroups}
               dispatchGroup={dispatchGroup}
               save={saveMemo}
@@ -506,6 +516,7 @@ export function NotesWorkspaceWindow(props: { ready: () => boolean }) {
       title={title()}
       kind="normal"
       frame="default"
+      titleBar={{ style: "hidden", height: 46, controls: "system" }}
       defaultSize={initial().size}
       defaultPosition={initial().origin}
       minSize={notesMinimumSize}
