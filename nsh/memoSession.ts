@@ -1,6 +1,6 @@
 import { color } from "./theme";
 import { cleanup, signal } from "nsh";
-import { command, createRichEditor, link, markdown, starterKit, type RichNodeJSON } from "nsh/base";
+import { command, createRichEditor, link, markdown, starterKit, type RichEditorStyles, type RichNodeJSON } from "nsh/base";
 import { Todos } from "eggdone-native";
 import type { Memo } from "./types";
 import { fontScale } from "./Settings";
@@ -232,7 +232,7 @@ export function memoEditorStyles(options: {
   lineHeight?: number;
   headingFontSize?: number;
   headingLineHeight?: number;
-} = {}) {
+} = {}): RichEditorStyles {
   const scale = fontScale();
   const bodyFont = options.bodyFontSize ?? (14 * scale);
   const lineHeight = options.lineHeight ?? Math.round(21 * scale);

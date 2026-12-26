@@ -510,6 +510,32 @@ export function NotesWorkspaceWindow(props: { ready: () => boolean }) {
     return name ? `${name} — EggDone 笔记` : "未命名笔记 — EggDone 笔记";
   });
 
+  let syncingBounds = false;
+  let wasOpen = false;
+  effect(() => {
+    const isOpen = props.ready() && memoWorkspaceOpen();
+    if (!isOpen) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+    const win = Window.get("notes-workspace");
+    if (!win) return;
+    const { origin, size } = untracked(notesWindowBounds);
+    const current = win.state()?.bounds;
+    if (origin !== "center" && (!current ||
+        Math.abs(current.origin.x - origin.x) >= 1 || Math.abs(current.origin.y - origin.y) >= 1 ||
+        Math.abs(current.size.width - size.width) >= 1 || Math.abs(current.size.height - size.height) >= 1)) {
+      syncingBounds = true;
+      try {
+        win.setBounds({ origin, size });
+      } finally {
+        syncingBounds = false;
+      }
+    }
+  });
+
   return (
     <Window id="notes-workspace"
       open={props.ready() && memoWorkspaceOpen()}
@@ -530,7 +556,7 @@ export function NotesWorkspaceWindow(props: { ready: () => boolean }) {
       closeOnPress={false}
       onClosePress={() => { closeMemoWorkspace(); }}
       onOpenChange={({ open }) => { if (!open) memoWorkspaceOpen.set(false); }}
-      onBoundsChange={({ bounds }) => saveNotesWindowBounds(bounds)}>
+      onBoundsChange={({ bounds }) => { if (!syncingBounds) saveNotesWindowBounds(bounds); }}>
       {() => <MemoWorkspaceBody />}
     </Window>
   );
