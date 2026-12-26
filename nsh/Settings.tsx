@@ -6,7 +6,7 @@ import { DataSettings } from "./DataSettings";
 import { Scroll, signal, Storage, Text, View } from "nsh";
 import { Shortcut } from "./Shortcut";
 import { ThemeSettings } from "./ThemeSettings";
-import { checkingUpdate, checkUpdate, updateError } from "./updates";
+import { appVersion, checkingUpdate, checkUpdate, updateError, updateStatus } from "./updates";
 
 type Filter = "all" | "active" | "done" | "today" | "notes";
 const row = { flexDirection: "row", alignItems: "center", gap: 6 } as const;
@@ -73,15 +73,25 @@ export function Settings(props: { onClose: () => void }) {
         <View style={card()}>
           <View style={row}>
             <Text style={{ flex: 1, color: color("foreground"), fontWeight: 700, fontSize: size(14) }}>应用更新</Text>
-            <Text style={{ color: color("muted-foreground"), fontSize: size(12) }}>NSH 安全更新</Text>
+            <Text style={{ color: color("muted-foreground"), fontSize: size(12) }}>{appVersion() ? `v${appVersion()}` : "NSH 安全更新"}</Text>
           </View>
           <View style={row}>
             <View testID="sync-check-update" role="button" disabled={checkingUpdate()} onPress={() => { void checkUpdate(); }}
-              style={{ ...button, flex: 1, opacity: checkingUpdate() ? 0.5 : 1, backgroundColor: color("secondary") }}>
-              <Text style={{ fontSize: size(12), fontWeight: 700, color: color("foreground") }}>{checkingUpdate() ? "正在检查…" : "检查更新"}</Text>
+              style={{ ...button, flex: 1, opacity: checkingUpdate() ? 0.6 : 1, backgroundColor: color("primary") }}
+              hoverStyle={{ backgroundColor: color("eg-primary-hover") }}>
+              <Text style={{ fontSize: size(12), fontWeight: 700, color: color("primary-foreground") }}>{checkingUpdate() ? "正在检查…" : "检查更新"}</Text>
             </View>
           </View>
-          {!!updateError() && <Text role="alert" style={{ color: color("destructive"), fontSize: size(12) }}>{updateError()}</Text>}
+          {!!updateStatus() && (
+            <View testID="update-status" style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: color("muted") }}>
+              <Text style={{ color: color("foreground"), fontSize: size(12) }}>{updateStatus()}</Text>
+            </View>
+          )}
+          {!!updateError() && (
+            <View style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: color("eg-danger-bg") }}>
+              <Text role="alert" style={{ color: color("destructive"), fontSize: size(12) }}>{updateError()}</Text>
+            </View>
+          )}
         </View>
         <View style={card()}>
           <Text style={{ color: color("foreground"), fontWeight: 700, fontSize: size(14) }}>字号</Text>
